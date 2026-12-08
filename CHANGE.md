@@ -1,3 +1,7 @@
+v1 1.8.0.6
+
+- Fixed Search text being cut off
+
 v. 1.8.0.5
 
 - Redesign Search Selection and Search Results windows and add a loading state
