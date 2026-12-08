@@ -45,7 +45,9 @@ namespace PrintAndScan4Ukraine.ViewModel
 			Libmiroppb.ConfigureLogger(Secrets.LogHostName, "PrintAndScan4Ukraine", Assembly.GetEntryAssembly()!.GetName().Version?.ToString());
 #endif
             LocalizationLoader.Instance.FileLanguageLoaders.Add(new JsonFileLoader());
-			LocalizationLoader.Instance.AddDirectory(@"Language");
+			var languageDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Language");
+			if (System.IO.Directory.Exists(languageDir))
+				LocalizationLoader.Instance.AddDirectory(languageDir);
 
 			_mainDataProvider = mainDataProvider;
 			PrintCommand = new DelegateCommand(ClickPrint, () => CanPrint);

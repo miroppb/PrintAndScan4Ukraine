@@ -266,6 +266,18 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
+		private string _loadingText = string.Empty;
+
+		public string LoadingText
+		{
+			get => _loadingText;
+			set
+			{
+				_loadingText = value;
+				RaisePropertyChanged();
+			}
+		}
+
 		private bool _ExportButtonEnabled = false;
 
 		public bool ExportButtonEnabled

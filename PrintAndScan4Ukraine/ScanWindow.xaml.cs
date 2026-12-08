@@ -24,15 +24,16 @@ namespace PrintAndScan4Ukraine
 		
 		public ScanWindow()
 		{
+			// Load any previously chosen language before the UI is created.
+			var lang = AppSettingsManager.GetLanguage();
+			if (!string.IsNullOrWhiteSpace(lang))
+				CodingSeb.Localization.Loc.Instance.CurrentLanguage = lang;
+			else
+				AppSettingsManager.SetLanguage(CodingSeb.Localization.Loc.Instance.CurrentLanguage ?? "en");
+
 			InitializeComponent();
 
 			Libmiroppb.Log($"Welcome to Print And (Scan) 4 Ukraine. v{Assembly.GetEntryAssembly()!.GetName().Version}");
-			// Ensure appsettings.json exists and load language
-			var lang = AppSettingsManager.GetLanguage();
-			if (!string.IsNullOrWhiteSpace(lang))
-				Loc.Instance.CurrentLanguage = lang;
-			else
-				AppSettingsManager.SetLanguage(Loc.Instance.CurrentLanguage ?? "en");
 			_viewModel = new PackagesViewModel(new APIPackageDataProvider(new ApiService(Secrets.ApiKey)), MainViewModel.GetUser());
 			DataContext = _viewModel;
 			Loaded += ScanWindow_Loaded;

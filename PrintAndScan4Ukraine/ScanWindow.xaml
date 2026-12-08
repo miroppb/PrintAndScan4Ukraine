@@ -5,6 +5,7 @@
 	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
 	xmlns:local="clr-namespace:PrintAndScan4Ukraine.Converter"
 	xmlns:local2="clr-namespace:PrintAndScan4Ukraine"
+	xmlns:gif="http://wpfanimatedgif.codeplex.com"
         mc:Ignorable="d"
         Title="{Binding Header}"
         Height="720" Width="1280"
@@ -560,5 +561,20 @@
                            Visibility="{Binding IsSelectedPackageShowing}"/>
             </Grid>
         </Border>
+    <!-- Loading overlay (shown only during the initial full package download) -->
+    <Grid Grid.Row="0" Grid.RowSpan="4"
+          Background="#80808080"
+          Visibility="{Binding SpinnerVisible}">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Image gif:ImageBehavior.AnimatedSource="images/loading-loading-forever.gif"
+                   Height="40" Width="40"
+                   Margin="0 0 0 10"/>
+            <TextBlock Text="{Binding LoadingText}"
+                       FontSize="16"
+                       FontWeight="Bold"
+                       Foreground="White"
+                       HorizontalAlignment="Center"/>
+        </StackPanel>
+    </Grid>
     </Grid>
 </Window>

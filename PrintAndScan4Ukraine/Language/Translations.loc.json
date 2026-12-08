@@ -437,8 +437,12 @@
     },
     "SearchSelectionWindow": {
       "Title": {
-        "en": "Search Selection Window",
-        "ru": "Выбор Поиска"
+        "en": "Search Packages",
+        "ru": "Поиск Посылок"
+      },
+      "Subtitle": {
+        "en": "Find a package by ID or sender name",
+        "ru": "Найдите посылку по ID или имени отправителя"
       },
       "SearchOptions": {
         "en": "Search Options",
@@ -448,13 +452,37 @@
         "en": "Search Parameter",
         "ru": "Параметр Поиска"
       },
+      "PackageHint": {
+        "en": "Tip: for package IDs you can type just the number (e.g. 123456789)",
+        "ru": "Подсказка: для ID посылки можно ввести только номер (например, 123456789)"
+      },
+      "SearchBy": {
+        "en": "Search by",
+        "ru": "Искать по"
+      },
+      "Searching": {
+        "en": "Searching...",
+        "ru": "Поиск..."
+      },
+      "PleaseWait": {
+        "en": "Please wait, this can take a few seconds",
+        "ru": "Подождите, это может занять несколько секунд"
+      },
+      "EmptySearch": {
+        "en": "Please enter something to search for.",
+        "ru": "Пожалуйста, введите запрос для поиска."
+      },
+      "NoResults": {
+        "en": "No packages found for {0}.",
+        "ru": "Посылки по запросу {0} не найдены."
+      },
       "Package": {
-        "en": "Package",
-        "ru": "Посылка"
+        "en": "Package ID",
+        "ru": "ID Посылки"
       },
       "Name": {
-        "en": "Name",
-        "ru": "Имя"
+        "en": "Sender Name",
+        "ru": "Имя Отправителя"
       },
       "Search": {
         "en": "Search",
@@ -473,12 +501,62 @@
         "ru": "Произошла неожиданная ошибка. Пожалуйста, попробуйте еще раз или свяжитесь с администратором"
       },
       "Archive": {
-        "en": "Archive?",
-        "ru": "Архив?"
+        "en": "Include archived packages",
+        "ru": "Включая архивные посылки"
       },
       "PackageNotOnList": {
         "en": "This package isn't on the list",
         "ru": "Этой посылки нету в списке"
+      }
+    },
+    "SearchWindow": {
+      "Title": {
+        "en": "Search Results",
+        "ru": "Результаты Поиска"
+      },
+      "TopTextPackage": {
+        "en": "Search Results for Package: {0}",
+        "ru": "Результаты поиска по посылке: {0}"
+      },
+      "TopTextSender": {
+        "en": "Search Results for Sender: {0}",
+        "ru": "Результаты поиска по отправителю: {0}"
+      },
+      "OneResult": {
+        "en": "1 result",
+        "ru": "1 результат"
+      },
+      "Results": {
+        "en": "{0} results",
+        "ru": "{0} результатов"
+      },
+      "Delivery": {
+        "en": "Delivery",
+        "ru": "Доставка"
+      },
+      "From": {
+        "en": "From:",
+        "ru": "От:"
+      },
+      "To": {
+        "en": "To:",
+        "ru": "Кому:"
+      },
+      "Statuses": {
+        "en": "Statuses",
+        "ru": "Статусы"
+      },
+      "DoubleClickHint": {
+        "en": "Double-click a package to open it in the main window.",
+        "ru": "Дважды щелкните по посылке, чтобы открыть её в главном окне."
+      },
+      "Close": {
+        "en": "Close",
+        "ru": "Закрыть"
+      },
+      "PackageNotOnListTitle": {
+        "en": "Selected package isn't on the list, and can't be displayed",
+        "ru": "Выбранной посылки нет в списке, и её нельзя показать"
       }
     },
     "Export": {

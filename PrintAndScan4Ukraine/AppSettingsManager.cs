@@ -6,7 +6,9 @@ namespace PrintAndScan4Ukraine
 {
     internal static class AppSettingsManager
     {
-        private static readonly string AppSettingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+        private static readonly string AppSettingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrintAndScan4Ukraine");
+        private static readonly string AppSettingsPath = Path.Combine(AppSettingsDirectory, "appsettings.json");
+        private static readonly string LegacyAppSettingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
 
         private class AppSettings
         {
@@ -17,9 +19,15 @@ namespace PrintAndScan4Ukraine
         {
             try
             {
-                if (!File.Exists(AppSettingsPath))
+                // Prefer the per-user location; fall back to the legacy
+                // (install/extraction directory) location for migration.
+                string path = File.Exists(AppSettingsPath) ? AppSettingsPath
+                    : File.Exists(LegacyAppSettingsPath) ? LegacyAppSettingsPath
+                    : AppSettingsPath;
+
+                if (!File.Exists(path))
                     return null;
-                var json = File.ReadAllText(AppSettingsPath);
+                var json = File.ReadAllText(path);
                 if (string.IsNullOrWhiteSpace(json))
                     return null;
                 var settings = JsonSerializer.Deserialize<AppSettings>(json);
@@ -35,6 +43,9 @@ namespace PrintAndScan4Ukraine
         {
             try
             {
+                if (!Directory.Exists(AppSettingsDirectory))
+                    Directory.CreateDirectory(AppSettingsDirectory);
+
                 var settings = new AppSettings { Language = language };
                 var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(AppSettingsPath, json);

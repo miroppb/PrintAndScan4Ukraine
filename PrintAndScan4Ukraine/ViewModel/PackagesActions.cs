@@ -117,24 +117,35 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 			else if (string.IsNullOrEmpty(_lastSyncToken))
 			{
-				// Full sync (first run / no token yet).
-				var all = new List<Package>();
-				string? cursor = null;
-				do
+				// Full sync (first run / no token yet). Show a loading overlay
+				// only for this heavy initial download, not for later syncs.
+				SpinnerVisible = Visibility.Visible;
+				LoadingText = "Connecting to server...";
+				try
 				{
-					var page = await _packageDataProvider.GetPackageChangesAsync(null, cursor, 1000).ConfigureAwait(true);
-					all.AddRange(page.Packages);
-					cursor = page.NextCursor;
-					if (!string.IsNullOrWhiteSpace(page.ServerTime))
-						_lastSyncToken = page.ServerTime;
+					var all = new List<Package>();
+					string? cursor = null;
+					LoadingText = "Downloading packages...";
+					do
+					{
+						var page = await _packageDataProvider.GetPackageChangesAsync(null, cursor, 1000).ConfigureAwait(true);
+						all.AddRange(page.Packages);
+						cursor = page.NextCursor;
+						if (!string.IsNullOrWhiteSpace(page.ServerTime))
+							_lastSyncToken = page.ServerTime;
+					}
+					while (!string.IsNullOrWhiteSpace(cursor));
+
+					Packages.ReplaceAll(all);
+					if (all.Count > 0)
+						SelectedPackage = Packages.First();
+
+					SaveCacheSnapshot();
 				}
-				while (!string.IsNullOrWhiteSpace(cursor));
-
-				Packages.ReplaceAll(all);
-				if (all.Count > 0)
-					SelectedPackage = Packages.First();
-
-				SaveCacheSnapshot();
+				finally
+				{
+					SpinnerVisible = Visibility.Collapsed;
+				}
 			}
 			else
 			{
@@ -821,6 +832,9 @@ namespace PrintAndScan4Ukraine.ViewModel
 		{
 			SearchSelectionWindow searchSelection = new();
 			searchSelection._viewmodel.PackagesOnList = [.. Packages.Select(x => x.PackageId)];
+			// Clear the previous selection, otherwise closing the search window
+			// without picking anything would re-select the last package.
+			SearchSelectedPackage = string.Empty;
 			searchSelection.ShowDialog();
 			if (SearchSelectedPackage != string.Empty)
 			{

@@ -3,101 +3,160 @@
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 	xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
 	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-	xmlns:local="clr-namespace:PrintAndScan4Ukraine"
+	xmlns:gif="http://wpfanimatedgif.codeplex.com"
+	xmlns:local="clr-namespace:PrintAndScan4Ukraine.Converter"
         mc:Ignorable="d"
         Title="{Tr 'PAS4U.SearchSelectionWindow.Title', DefaultText='Search Selection'}"
-        Height="320" Width="380"
+        Height="500" Width="460"
+        MinHeight="460" MinWidth="420"
         Background="{StaticResource PageBackground}"
         WindowStartupLocation="CenterScreen"
         Icon="/barcode.png">
+    <Window.Resources>
+        <local:InverseBooleanConverter x:Key="InverseBooleanConverter"/>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+
+        <!-- Radio buttons rendered as selectable chips -->
+        <Style x:Key="SearchRadio" TargetType="RadioButton">
+            <Setter Property="Margin" Value="0 0 8 0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{StaticResource HeaderText}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Chip"
+                                Background="#F3F4F6"
+                                BorderBrush="#E5E7EB"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="16 6">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="{StaticResource UA_Blue}"/>
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource UA_Blue}"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource UA_Blue}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid FocusManager.FocusedElement="{Binding ElementName=TxtSearch}">
         <!-- MAIN CARD -->
         <Border Style="{StaticResource Card}"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                Padding="25"
-                Width="320"
+                Padding="28"
+                Width="410"
                 Margin="20">
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <!-- Header -->
-                    <RowDefinition Height="Auto"/>
-                    <!-- Accent bar -->
-                    <RowDefinition Height="Auto"/>
-                    <!-- Search param -->
-                    <RowDefinition Height="Auto"/>
-                    <!-- Radio buttons -->
-                    <RowDefinition Height="Auto"/>
-                    <!-- Archive -->
-                    <RowDefinition Height="Auto"/>
-                    <!-- Button -->
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="130"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <!-- HEADER -->
-                <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.SearchOptions', DefaultText='Search Parameter'}"
-                           Grid.ColumnSpan="2"
-                           FontSize="20"
-                           FontWeight="Bold"
-                           Foreground="{StaticResource HeaderText}"
-                           HorizontalAlignment="Center"
-                           Margin="0 0 0 10"/>
-                <!-- BLUE ACCENT BAR -->
-                <Border Background="{StaticResource UA_Blue}"
-                        Grid.Row="1"
-                        Grid.ColumnSpan="2"
-                        Height="6"
-                        Width="120"
-                        CornerRadius="3"
-                        HorizontalAlignment="Center"
-                        Margin="0 0 0 20"/>
-                <!-- SEARCH PARAMETER -->
-                <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.SearchParameter', DefaultText='Search Parameter'}"
-                           Grid.Row="2" Grid.Column="0"
-                           VerticalAlignment="Center"
-                           HorizontalAlignment="Right"
-                           FontWeight="Bold"
-                           Margin="0 0 0 10"
-                           Foreground="{StaticResource HeaderText}"/>
-                <TextBox x:Name="TxtSearch"
-                         Grid.Row="2" Grid.Column="1"
-                         Text="{Binding SearchParam, UpdateSourceTrigger=PropertyChanged}"
-                         Margin="10 0 0 10"
-                         VerticalContentAlignment="Center"/>
-                <!-- RADIO BUTTONS -->
-                <StackPanel Grid.Row="3" Grid.ColumnSpan="2"
-                            Orientation="Horizontal"
+                <!-- SEARCH FORM - disabled while a search is running -->
+                <StackPanel x:Name="SearchFields"
+                            IsEnabled="{Binding IsSearching, Converter={StaticResource InverseBooleanConverter}}">
+                    <!-- HEADER -->
+                    <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.SearchOptions', DefaultText='Search Options'}"
+                               FontSize="22"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource HeaderText}"
+                               HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.Subtitle', DefaultText='Find a package by ID or sender name'}"
+                               FontSize="12"
+                               Foreground="#6B7280"
+                               HorizontalAlignment="Center"
+                               Margin="0 4 0 0"/>
+                    <!-- BLUE ACCENT BAR -->
+                    <Border Background="{StaticResource UA_Blue}"
+                            Height="6"
+                            Width="120"
+                            CornerRadius="3"
                             HorizontalAlignment="Center"
-                            Margin="0 5 0 5">
-                    <RadioButton GroupName="SearchGroup"
-                                 Content="{Tr 'PAS4U.SearchSelectionWindow.Package', DefaultText='Package ID'}"
-                                 IsChecked="True"
-                                 Command="{Binding RadioSearchCheckedCommand}"
-                                 CommandParameter="Package"
-                                 Margin="0 0 20 0"/>
-                    <RadioButton GroupName="SearchGroup"
-                                 Content="{Tr 'PAS4U.SearchSelectionWindow.Name', DefaultText='Sender Name'}"
-                                 Command="{Binding RadioSearchCheckedCommand}"
-                                 CommandParameter="Name"/>
+                            Margin="0 12 0 22"/>
+
+                    <!-- SEARCH PARAMETER -->
+                    <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.SearchParameter', DefaultText='Search Parameter'}"
+                               FontWeight="SemiBold"
+                               FontSize="12"
+                               Foreground="{StaticResource HeaderText}"
+                               Margin="2 0 0 6"/>
+                    <TextBox x:Name="TxtSearch"
+                             Text="{Binding SearchParam, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource AppTextBox}"
+                             FontSize="15"
+                             Height="36"
+                             Padding="10 6"/>
+                    <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.PackageHint', DefaultText='Tip: for package IDs you can type just the number (e.g. 123456789)'}"
+                               FontSize="11"
+                               Foreground="#6B7280"
+                               TextWrapping="Wrap"
+                               Margin="2 6 0 18"/>
+
+                    <!-- SEARCH TYPE -->
+                    <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.SearchBy', DefaultText='Search by'}"
+                               FontWeight="SemiBold"
+                               FontSize="12"
+                               Foreground="{StaticResource HeaderText}"
+                               Margin="2 0 0 8"/>
+                    <StackPanel Orientation="Horizontal" Margin="2 0 0 14">
+                        <RadioButton GroupName="SearchGroup"
+                                     Content="{Tr 'PAS4U.SearchSelectionWindow.Package', DefaultText='Package ID'}"
+                                     IsChecked="True"
+                                     Command="{Binding RadioSearchCheckedCommand}"
+                                     CommandParameter="Package"
+                                     Style="{StaticResource SearchRadio}"/>
+                        <RadioButton GroupName="SearchGroup"
+                                     Content="{Tr 'PAS4U.SearchSelectionWindow.Name', DefaultText='Sender Name'}"
+                                     Command="{Binding RadioSearchCheckedCommand}"
+                                     CommandParameter="Name"
+                                     Style="{StaticResource SearchRadio}"/>
+                    </StackPanel>
+
+                    <!-- ARCHIVE CHECKBOX -->
+                    <CheckBox Content="{Tr 'PAS4U.SearchSelectionWindow.Archive', DefaultText='Include archived packages'}"
+                              HorizontalAlignment="Left"
+                              IsChecked="{Binding ArchiveChecked, Mode=TwoWay}"
+                              Margin="2 0 0 18"
+                              VerticalContentAlignment="Center"/>
+
+                    <!-- SEARCH BUTTON -->
+                    <Button Content="{Tr 'PAS4U.SearchSelectionWindow.Search', DefaultText='Search'}"
+                            Command="{Binding SearchCommand}"
+                            Style="{StaticResource AccentButtonYellow}"
+                            Height="40"
+                            HorizontalAlignment="Stretch"
+                            IsDefault="True"
+                            Margin="0"/>
                 </StackPanel>
-                <!-- ARCHIVE CHECKBOX -->
-                <CheckBox Content="{Tr 'PAS4U.SearchSelectionWindow.Archive', DefaultText='Archive?'}"
-                          Grid.Row="4" Grid.ColumnSpan="2"
-                          HorizontalAlignment="Center"
-                          IsChecked="{Binding ArchiveChecked, Mode=TwoWay}"
-                          Margin="0 5 0 10"/>
-                <!-- SEARCH BUTTON -->
-                <Button Content="{Tr 'PAS4U.SearchSelectionWindow.Search', DefaultText='Search'}"
-                        Grid.Row="5" Grid.ColumnSpan="2"
-                        Command="{Binding SearchCommand}"
-                        IsEnabled="{Binding SearchButtonEnabled}"
-                        Style="{StaticResource SmallAccentButtonYellow}"
-                        Width="120"
-                        HorizontalAlignment="Center"
-                        Margin="0 10 0 0"/>
+
+                <!-- LOADING OVERLAY - shown while the search is running -->
+                <Border Background="#E6FFFFFF"
+                        CornerRadius="8"
+                        Panel.ZIndex="1"
+                        Visibility="{Binding IsSearching, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <Image gif:ImageBehavior.AnimatedSource="images/loading-loading-forever.gif"
+                               Height="56" Width="56"
+                               Margin="0 0 0 12"/>
+                        <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.Searching', DefaultText='Searching...'}"
+                                   FontSize="15"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource HeaderText}"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.PleaseWait', DefaultText='Please wait, this can take a few seconds'}"
+                                   FontSize="11"
+                                   Foreground="#6B7280"
+                                   HorizontalAlignment="Center"
+                                   Margin="0 4 0 0"/>
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
     </Grid>

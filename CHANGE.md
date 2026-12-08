@@ -1,3 +1,13 @@
+v. 1.8.0.5
+
+- Redesign Search Selection and Search Results windows and add a loading state
+- Show Delivery status in search results
+- Accept short package numbers when searching (123456789 becomes cv123456789us)
+- Fix search edge cases and prevent duplicate searches
+- Move app settings to %AppData% with migration from the old location
+- Apply the saved language before windows are created
+- Show a loading overlay during the initial full package sync
+
 v. 1.8.0.1
 
 - Fix cache file write contention and clarify missing API key on unauthorized server-date call
