@@ -1,10 +1,12 @@
 ﻿using CodingSeb.Localization;
+using miroppb;
 using PrintAndScan4Ukraine.Data;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PrintAndScan4Ukraine.Model
@@ -39,22 +41,56 @@ namespace PrintAndScan4Ukraine.Model
                 ErrorsChanged?.Invoke(this, new DataErrorsChangedEventArgs(propertyName));
         }
 
+        private static readonly Lazy<IPackageDataProvider> ValidationProvider =
+            new(() => new APIPackageDataProvider(ApiService.Create()));
+
+        private CancellationTokenSource? _idValidationCts;
+
         private async Task ValidateNewPackageIdAsync()
         {
-            ClearErrors(nameof(NewPackageId));
+            // Debounce: NewPackageId is raised on every keystroke. Cancel any
+            // in-flight check so only the final value produces an error.
+            _idValidationCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _idValidationCts = cts;
 
-            if (string.IsNullOrWhiteSpace(NewPackageId))
+            try
             {
-                AddError(nameof(NewPackageId), "Package ID cannot be empty.");
-                return;
+                await Task.Delay(300, cts.Token).ConfigureAwait(true);
+
+                ClearErrors(nameof(NewPackageId));
+
+                string id = (NewPackageId ?? string.Empty).Trim().ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(id))
+                {
+                    AddError(nameof(NewPackageId), "Package ID cannot be empty.");
+                    return;
+                }
+
+                if (string.Equals(id, OriginalPackageId.Trim().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                if (!APIPackageDataProvider.IsValidPackageId(id))
+                {
+                    AddError(nameof(NewPackageId), Loc.Tr("PAS4U.MainWindow.WrongPackageIdFormat", "Package ID must look like CV123456789US."));
+                    return;
+                }
+
+                bool exists = await ValidationProvider.Value.VerifyIfExists(id, cts.Token).ConfigureAwait(true);
+                if (cts.IsCancellationRequested)
+                    return;
+
+                if (exists)
+                    AddError(nameof(NewPackageId), "ID already exists.");
             }
-
-            if (NewPackageId == OriginalPackageId)
-                return;
-
-            IPackageDataProvider _packageDataProvider = new APIPackageDataProvider(new ApiService(Secrets.ApiKey));
-            if (await _packageDataProvider.VerifyIfExists(NewPackageId))
-                AddError(nameof(NewPackageId), "ID already exists.");
+            catch (OperationCanceledException)
+            {
+                // A newer keystroke superseded this validation.
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception validating new package ID");
+            }
         }
 
         private void ValidatePhone(string property, string? value)

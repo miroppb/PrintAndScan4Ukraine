@@ -3,6 +3,7 @@ using CodingSeb.Localization;
 using miroppb;
 using Newtonsoft.Json;
 using OfficeOpenXml;
+using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.Extensions;
 using PrintAndScan4Ukraine.Model;
 using ServiceStack;
@@ -13,6 +14,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
@@ -24,10 +26,25 @@ namespace PrintAndScan4Ukraine.ViewModel
 {
 	public partial class PackagesViewModel : INotifyPropertyChanged
 	{
-		private const int CacheVersion = 1;
-		private static string CachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrintAndScan4Ukraine", "packages.cache.json");
+		private const int CacheVersion = 1;		private static string CachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrintAndScan4Ukraine", "packages.cache.json");
 
 		private static readonly object CacheFileLock = new();
+		private static readonly SemaphoreSlim CacheWriteGate = new(1, 1);
+
+		private async Task RunSafeAsync(Func<Task> action, string context)
+		{
+			try
+			{
+				await action().ConfigureAwait(true);
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, context);
+				DoneButtonEnabled = true;
+				SpinnerVisible = Visibility.Collapsed;
+				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
+			}
+		}
 
 		private bool TryLoadCache()
 		{
@@ -59,61 +76,82 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		private void SaveCacheSnapshot()
 		{
-			var snapshot = Packages.ToList();
-			var token = _lastSyncToken;
-			Task.Run(() =>
+			string json;
+			try
 			{
+				// Serialize on the UI thread so the background writer never races
+				// with bound collections being edited.
+				var cache = new PackageCache
+				{
+					Version = CacheVersion,
+					SyncToken = _lastSyncToken,
+					Packages = Packages.ToList()
+				};
+				json = JsonConvert.SerializeObject(cache);
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Failed to serialize package cache");
+				return;
+			}
+
+			_ = Task.Run(async () =>
+			{
+				await CacheWriteGate.WaitAsync().ConfigureAwait(false);
 				try
 				{
 					var dir = Path.GetDirectoryName(CachePath);
 					if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
 						Directory.CreateDirectory(dir);
 
-					var cache = new PackageCache
-					{
-						Version = CacheVersion,
-						SyncToken = token,
-						Packages = snapshot
-					};
-					var json = JsonConvert.SerializeObject(cache);
-
-					// The cache file may be touched by another thread/process (e.g. a
-					// concurrent save or an antivirus scan), so retry a few times
-					// instead of throwing "file is being used by another process".
-					lock (CacheFileLock)
-					{
-						const int maxAttempts = 10;
-						for (int attempt = 0; attempt < maxAttempts; attempt++)
-						{
-							try
-							{
-								File.WriteAllText(CachePath, json);
-								break;
-							}
-							catch (IOException) when (attempt < maxAttempts - 1)
-							{
-								System.Threading.Thread.Sleep(100);
-							}
-						}
-					}
+					// Write to a temp file and swap it in atomically: a crash during
+					// a write must never leave a truncated cache behind.
+					var tempPath = CachePath + ".tmp";
+					File.WriteAllText(tempPath, json);
+					if (File.Exists(CachePath))
+						File.Replace(tempPath, CachePath, CachePath + ".bak");
+					else
+						File.Move(tempPath, CachePath);
 				}
 				catch (Exception ex)
 				{
 					Libmiroppb.Log(ex, "Failed to save package cache");
 				}
+				finally
+				{
+					CacheWriteGate.Release();
+				}
 			});
 		}
 
-		public async Task LoadAsync()
+		public async Task<bool> LoadAsync()
 		{
-			if (!IsOnline) return;
+			try
+			{
+				return await LoadCoreAsync().ConfigureAwait(true);
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception in LoadAsync");
+				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+				return false;
+			}
+		}
 
+		private async Task<bool> LoadCoreAsync()
+		{
+			// Cache first: an offline user should still see the last known packages.
 			bool fromCache = TryLoadCache();
+
+			if (!IsOnline)
+				return fromCache;
 
 			if (fromCache)
 			{
-				await SyncDeltaAsync().ConfigureAwait(true);
-				SaveCacheSnapshot();
+				bool synced = await SyncDeltaAsync().ConfigureAwait(true);
+				if (synced)
+					SaveCacheSnapshot();
+				return synced;
 			}
 			else if (string.IsNullOrEmpty(_lastSyncToken))
 			{
@@ -125,22 +163,31 @@ namespace PrintAndScan4Ukraine.ViewModel
 				{
 					var all = new List<Package>();
 					string? cursor = null;
+					string? newToken = null;
 					LoadingText = "Downloading packages...";
 					do
 					{
 						var page = await _packageDataProvider.GetPackageChangesAsync(null, cursor, 1000).ConfigureAwait(true);
+						if (!page.Success)
+						{
+							Libmiroppb.Log("Initial package sync failed; keeping the existing package list", Libmiroppb.LogType.Error);
+							System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+							return false;
+						}
 						all.AddRange(page.Packages);
 						cursor = page.NextCursor;
 						if (!string.IsNullOrWhiteSpace(page.ServerTime))
-							_lastSyncToken = page.ServerTime;
+							newToken = page.ServerTime;
 					}
 					while (!string.IsNullOrWhiteSpace(cursor));
 
+					_lastSyncToken = newToken;
 					Packages.ReplaceAll(all);
 					if (all.Count > 0)
 						SelectedPackage = Packages.First();
 
 					SaveCacheSnapshot();
+					return true;
 				}
 				finally
 				{
@@ -150,8 +197,10 @@ namespace PrintAndScan4Ukraine.ViewModel
 			else
 			{
 				// Delta sync.
-				await SyncDeltaAsync().ConfigureAwait(true);
-				SaveCacheSnapshot();
+				bool synced = await SyncDeltaAsync().ConfigureAwait(true);
+				if (synced)
+					SaveCacheSnapshot();
+				return synced;
 			}
 		}
 
@@ -178,49 +227,84 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		public async Task<bool> Save() => await Save(SelectedPackage).ConfigureAwait(true);
 
-		public async Task<bool> Save(Package package, int type = 0)
+		public async Task<bool> Save(Package? package, int type = 0)
 		{
-			if (CanSave)
+			if (package == null) return false;
+
+			// Selection changes, autosave and the Save button can all fire at the
+			// same time. Serialize them so stale responses cannot clear newer edits.
+			await _saveGate.WaitAsync().ConfigureAwait(true);
+			try
 			{
-				package.Trim();
-				// Suppress PropertyChanged notifications during the background update
-				// to avoid UI updates (which can reset TextBox caret) while saving.
-				if (package != null) package.SuppressNotify = true;
-				try
+				if (CanSavePackage(package))
 				{
-					if (await _packageDataProvider.UpdateRecords([package!], type).ConfigureAwait(true))
+					package.Trim();
+					// Suppress PropertyChanged notifications during the background update
+					// to avoid UI updates (which can reset TextBox caret) while saving.
+					package.SuppressNotify = true;
+					try
 					{
-						LastSaved = $"Last Saved: {DateTime.Now.ToShortDateString()} {DateTime.Now.ToLongTimeString()}";
-						package!.Modified = false; //setting back as it was saved
-						package!.PackageIDModified = false;
-						return true;
+						if (await _packageDataProvider.UpdateRecords([package], type).ConfigureAwait(true))
+						{
+							LastSaved = $"Last Saved: {DateTime.Now.ToShortDateString()} {DateTime.Now.ToLongTimeString()}";
+							package.Modified = false;
+							package.PackageIDModified = false;
+							return true;
+						}
+					}
+					finally
+					{
+						package.SuppressNotify = false;
 					}
 				}
-				finally
+				else if (!IsOnline)
 				{
-					if (package != null) package.SuppressNotify = false;
+					System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "Can't save. Make sure you have an internet connection.")}", "");
 				}
+				else
+				{
+					System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Can't save. Error saving package")}", "");
+				}
+
+				return false;
 			}
-			else if (!IsOnline)
-                System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "Can't save. Make sure you have an internet connection.")}", "");
-			else if (!CanSave)
-                System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Can't save. Error saving package")}", "");
-            return false;
+			finally
+			{
+				_saveGate.Release();
+			}
 		}
 
 		public async void SaveAll()
 		{
-			if (IsOnline && Packages != null)
-				if (await _packageDataProvider.UpdateRecords(Packages.ToList()).ConfigureAwait(true))
+			if (!IsOnline || Packages == null) return;
+
+			var dirty = Packages.Where(p => p.Modified || p.PackageIDModified).ToList();
+			if (dirty.Count == 0) return;
+
+			try
+			{
+				await _saveGate.WaitAsync().ConfigureAwait(true);
+				try
 				{
-					LastSaved = $"Last Saved: {DateTime.Now.ToShortDateString()} {DateTime.Now.ToLongTimeString()}";
-					foreach (var package in Packages)
+					if (await _packageDataProvider.UpdateRecords(dirty).ConfigureAwait(true))
 					{
-						package.Modified = false; //everything was saved
-						package.PackageIDModified = false;
+						LastSaved = $"Last Saved: {DateTime.Now.ToShortDateString()} {DateTime.Now.ToLongTimeString()}";
+						foreach (var package in dirty)
+						{
+							package.Modified = false;
+							package.PackageIDModified = false;
+						}
 					}
 				}
-
+				finally
+				{
+					_saveGate.Release();
+				}
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception in SaveAll");
+			}
 		}
 
 		public async Task<bool> UpdateRecords(List<Package> packages, int type = 0)
@@ -233,23 +317,15 @@ namespace PrintAndScan4Ukraine.ViewModel
 		public async Task<bool> Insert(Package package)
 		{
 			if (IsOnline)
-			{
-				await _packageDataProvider.InsertRecord(package).ConfigureAwait(true);
-				return true;
-			}
-			else
-				return false;
+				return await _packageDataProvider.InsertRecord(package).ConfigureAwait(true);
+			return false;
 		}
 
 		public async Task<bool> InsertRecordStatus(List<Package_Status> package_statuses)
 		{
 			if (IsOnline)
-			{
-				await _packageDataProvider.InsertRecordStatus(package_statuses).ConfigureAwait(true);
-				return true;
-			}
-			else
-				return false;
+				return await _packageDataProvider.InsertRecordStatus(package_statuses).ConfigureAwait(true);
+			return false;
 		}
 
 		public async Task<bool> Export(IEnumerable<Package> packages, bool useArchive = false)
@@ -259,7 +335,10 @@ namespace PrintAndScan4Ukraine.ViewModel
 			{
 				Filter = "Excel File|*.xlsx"
 			};
-			if (sfd.ShowDialog() == DialogResult.OK)
+			if (sfd.ShowDialog() != DialogResult.OK)
+				return false;
+
+			try
 			{
 				//Check if file selected already exists
 				bool FileExists = File.Exists(sfd.FileName);
@@ -280,6 +359,11 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 				//lets get all statuses
 				var statuses = await _packageDataProvider.GetAllStatuses([.. packages.Select(x => x.PackageId)], useArchive).ConfigureAwait(true);
+				if (statuses == null)
+				{
+					System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
+					return false;
+				}
 
 
                 Libmiroppb.Log($"Exporting to XLSX. Filename: {sfd.FileName}");
@@ -318,12 +402,24 @@ namespace PrintAndScan4Ukraine.ViewModel
 					excelPack.Save();
 				}
 
-				await _packageDataProvider.UploadExportedFile(sfd.FileName).ConfigureAwait(true);
+				long uploadedExportId = await _packageDataProvider.UploadExportedFile(sfd.FileName).ConfigureAwait(true);
+				if (uploadedExportId < 0)
+				{
+					Libmiroppb.Log("Export was written locally but could not be uploaded", Libmiroppb.LogType.Error);
+					System.Windows.MessageBox.Show("The file was saved locally, but uploading it failed. The packages were not removed from the list.");
+					return false;
+				}
 
 				Libmiroppb.Log($"Packages exported: {JsonConvert.SerializeObject(packages.Select(x => x.Id).ToList())}");
 				System.Windows.MessageBox.Show($"Exported to: {sfd.FileName}");
+				return true;
 			}
-			return true;
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception in Export");
+				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
+				return false;
+			}
 		}
 
 		public event EventHandler? HistoryShown;
@@ -334,12 +430,12 @@ namespace PrintAndScan4Ukraine.ViewModel
 				return;
 			List<Package>? PreviousPackages = await LoadByNameAsync(SelectedPackage.Sender_Name!).ConfigureAwait(true);
 			HistoryWindow historyWindow = new(SelectedPackage.Sender_Name!, PreviousPackages?.Where(x => x.PackageId != SelectedPackage.PackageId).ToList());
-			Libmiroppb.Log($"Showing History for {SelectedPackage.Sender_Name!}: {JsonConvert.SerializeObject(PreviousPackages!.Select(x => x.PackageId).ToList())}");
+			Libmiroppb.Log($"Showing history for package {SelectedPackage.PackageId}: {PreviousPackages?.Count ?? 0} previous package(s)");
 			historyWindow.ShowDialog();
 
 			if (historyWindow.DoubleClicked && historyWindow.SelectedPackageToUse != null)
 			{
-				Libmiroppb.Log($"Replacing current Package {SelectedPackage.Id} with {JsonConvert.SerializeObject(historyWindow.SelectedPackageToUse)}");
+				Libmiroppb.Log($"Replacing current package {SelectedPackage.PackageId} with {historyWindow.SelectedPackageToUse.PackageId}");
 				Package p = historyWindow.SelectedPackageToUse;
 				SelectedPackage.Sender_Name = p.Sender_Name; //in case we do a partial search
 				SelectedPackage.Sender_Address = p.Sender_Address;
@@ -467,6 +563,9 @@ namespace PrintAndScan4Ukraine.ViewModel
 		}
 
 		private async void ExecuteDoneCommand(object FromWhere)
+			=> await RunSafeAsync(() => DoneAsync(FromWhere), nameof(ExecuteDoneCommand));
+
+		private async Task DoneAsync(object FromWhere)
 		{
 			int status = 1;
 			switch (FromWhere.ToString())
@@ -491,7 +590,14 @@ namespace PrintAndScan4Ukraine.ViewModel
 			statuses = statuses.GroupBy(x => x.PackageId).Select(x => x.First()).ToList(); //remove duplicates
 
 			Libmiroppb.Log("Updating statuses");
-			await InsertRecordStatus(statuses).ConfigureAwait(true);
+			bool statusesSaved = await InsertRecordStatus(statuses).ConfigureAwait(true);
+			if (!statusesSaved)
+			{
+				DoneButtonEnabled = true;
+				CodesScanned = $"{Loc.Tr("PAS4U.ScanShippedWindow.BarcodesScanned", "Barcodes Scanned")}: {barCodes.Count}";
+				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+				return;
+			}
 			Libmiroppb.Log("Done");
 
 			if (status == 2)
@@ -566,9 +672,9 @@ namespace PrintAndScan4Ukraine.ViewModel
 				if (packages.Any())
 				{
 					Libmiroppb.Log($"Starting Export as {FromWhere}");
-					await Export(packages).ConfigureAwait(true);
+					bool exported = await Export(packages).ConfigureAwait(true);
 					Libmiroppb.Log("Done");
-					if (System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.ScanShippedWindow.RemoveFromListText", "Should we remove these packages from the list?")}", "", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+					if (exported && System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.ScanShippedWindow.RemoveFromListText", "Should we remove these packages from the list?")}", "", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
 					{
 						packages.ForEach(x => x.Removed = true);
 						await UpdateRecords(packages, -2).ConfigureAwait(true);
@@ -609,6 +715,9 @@ namespace PrintAndScan4Ukraine.ViewModel
 		}
 
 		public async void ExecuteGenerateReport()
+			=> await RunSafeAsync(GenerateReportAsync, nameof(ExecuteGenerateReport));
+
+		private async Task GenerateReportAsync()
 		{
 			SpinnerVisible = Visibility.Visible;
 			ExportButtonEnabled = false;
@@ -639,16 +748,16 @@ namespace PrintAndScan4Ukraine.ViewModel
 			ReportAll = AllOrDates.ToString() == "All";
 		}
 
-		public void ExecuteRadioStatusChecked(object LastStatus)
+		public void ExecuteRadioStatusChecked(object? LastStatus)
 		{
-			if (LastSaved.ToString() == "Scanned")
-				ReportLastStatus = 0;
-			else if (LastSaved.ToString() == "Shipped")
-				ReportLastStatus = 1;
-			else if (LastSaved.ToString() == "Arrived")
-				ReportLastStatus = 2;
-			else
-				ReportLastStatus = 3;
+			ReportLastStatus = LastStatus?.ToString()?.ToLowerInvariant() switch
+			{
+				"scanned" => 1,
+				"shipped" => 2,
+				"arrived" => 3,
+				"delivered" => 4,
+				_ => ReportLastStatus
+			};
 		}
 
 		private void ExecuteAddMultiple()
@@ -666,36 +775,47 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
-		private async Task SyncDeltaAsync()
+		private async Task<bool> SyncDeltaAsync()
 		{
-			if (string.IsNullOrEmpty(_lastSyncToken)) return;
+			if (string.IsNullOrEmpty(_lastSyncToken)) return false;
 
 			string? cursor = null;
 			do
 			{
 				var page = await _packageDataProvider.GetPackageChangesAsync(_lastSyncToken, cursor, 1000).ConfigureAwait(true);
+				if (!page.Success)
+				{
+					Libmiroppb.Log("Package delta sync failed", Libmiroppb.LogType.Error);
+					return false;
+				}
 				_packageDataProvider.ApplyPackageChanges(Packages, SelectedPackage, page.Packages);
 				cursor = page.NextCursor;
 				if (!string.IsNullOrWhiteSpace(page.ServerTime))
 					_lastSyncToken = page.ServerTime;
 			}
 			while (!string.IsNullOrWhiteSpace(cursor));
+
+			return true;
 		}
 
 		public async Task ReloadPackagesAndUpdateIfChanged()
 		{
 			if (IsOnline && !EditingPreviousShipment)
 			{
+				bool synced;
 				if (string.IsNullOrEmpty(_lastSyncToken))
 				{
-					await LoadAsync().ConfigureAwait(true);
+					synced = await LoadAsync().ConfigureAwait(true);
 				}
 				else
 				{
-					await SyncDeltaAsync().ConfigureAwait(true);
+					synced = await SyncDeltaAsync().ConfigureAwait(true);
+					if (synced)
+						SaveCacheSnapshot();
 				}
-				SaveCacheSnapshot();
-				LastSaved = $"Last Refreshed: {DateTime.Now.ToShortDateString()} {DateTime.Now.ToLongTimeString()}";
+
+				if (synced)
+					LastSaved = $"Last Refreshed: {DateTime.Now.ToShortDateString()} {DateTime.Now.ToLongTimeString()}";
             }
 		}
 
@@ -761,13 +881,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		private async Task ValidateAndInsertBarcode(string _barcode)
 		{
-#if DEBUG
-			Regex regex = new("");
-#else
-			Regex regex = new Regex("^cv\\d{7,9}us$");
-#endif
-			Match match = regex.Match(_barcode);
-			if (match.Success)
+			if (!APIPackageDataProvider.IsValidPackageId(_barcode))
 			{
 				if (Packages.FirstOrDefault(x => x.PackageId == _barcode) == null)
 				{
@@ -791,6 +905,15 @@ namespace PrintAndScan4Ukraine.ViewModel
 								PackageId = _barcode,
 								Contents = JsonConvert.SerializeObject(new List<Contents>() { })
 							}).ConfigureAwait(true);
+
+							if (!inserted)
+							{
+								WasSomethingSet = false;
+								BarCodeThatWasSet = string.Empty;
+								System.Windows.MessageBox.Show(Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Can't save. Error saving package"));
+								return;
+							}
+
 							var insertedstatus = await InsertRecordStatus(
                             [
                                 new() {
@@ -799,6 +922,11 @@ namespace PrintAndScan4Ukraine.ViewModel
 							]).ConfigureAwait(true);
 							WasSomethingSet = true;
 							BarCodeThatWasSet = _barcode;
+							if (!insertedstatus)
+							{
+								Libmiroppb.Log($"Package {_barcode} was inserted, but its initial status could not be saved", Libmiroppb.LogType.Error);
+								System.Windows.MessageBox.Show("The package was added, but its initial status could not be saved.");
+							}
 						}
 					}
 				}
@@ -874,6 +1002,9 @@ namespace PrintAndScan4Ukraine.ViewModel
         }
 
 		private async void ExecuteCompletePrevious()
+			=> await RunSafeAsync(CompletePreviousAsync, nameof(ExecuteCompletePrevious));
+
+		private async Task CompletePreviousAsync()
 		{
 			if (System.Windows.MessageBox.Show("Are you done with this shipment? This will clear the previous list of packages and load the current shipment. Make sure you have exported any work you want to keep before proceeding.", "Complete Previous Shipment", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
                 return;
@@ -881,7 +1012,8 @@ namespace PrintAndScan4Ukraine.ViewModel
             if (System.Windows.MessageBox.Show("Do you want to re-export this shipment to an Excel file?", "Complete Previous Shipment", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK)
             {
 				Libmiroppb.Log("Exporting previous shipment before completing");
-                await Export(Packages).ConfigureAwait(true);
+                if (!await Export(Packages).ConfigureAwait(true))
+                    return; // keep the previous shipment open if the export was canceled or failed
             }
             EditingPreviousShipment = false;
 			await LoadAsync().ConfigureAwait(true);

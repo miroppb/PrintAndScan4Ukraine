@@ -368,3 +368,9 @@ secrets.cs
 *.py
 *.env
 /requirements.txt
+
+# Keep the installer project and the publish profile in version control
+!installation_project.ifp
+!PrintAndScan4Ukraine/Properties/PublishProfiles/*.pubxml
+/installation_project.ifp
+/PrintAndScan4Ukraine/Properties/PublishProfiles/win-x64.pubxml

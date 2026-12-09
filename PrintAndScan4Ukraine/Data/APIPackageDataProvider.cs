@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -23,6 +24,11 @@ namespace PrintAndScan4Ukraine.Data
 {
     public class APIPackageDataProvider(IApiService apiService) : IPackageDataProvider
     {
+        private static readonly Regex PackageIdPattern = new("^cv\\d{7,9}us$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        public static bool IsValidPackageId(string? id)
+            => !string.IsNullOrWhiteSpace(id) && PackageIdPattern.IsMatch(id.Trim());
+
         private readonly HttpClient _httpClient = apiService.Client;
 
         public async Task<IEnumerable<MissingPackages>> FindMissingPackages(List<string> barcodesNotInPackages, CancellationToken cancellationToken = default)
@@ -83,43 +89,51 @@ namespace PrintAndScan4Ukraine.Data
 
         public async Task<PackageSyncPage> GetPackageChangesAsync(string? since, string? cursor, int limit = 500, CancellationToken cancellationToken = default)
         {
-            var url = $"/packages/sync?limit={limit}";
-            if (!string.IsNullOrWhiteSpace(since))
-                url += $"&since={Uri.EscapeDataString(since)}";
-            if (!string.IsNullOrWhiteSpace(cursor))
-                url += $"&cursor={Uri.EscapeDataString(cursor)}";
-
-            var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                string error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                Libmiroppb.Log($"Failed to get package changes: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                return new PackageSyncPage();
-            }
+                var url = $"/packages/sync?limit={limit}";
+                if (!string.IsNullOrWhiteSpace(since))
+                    url += $"&since={Uri.EscapeDataString(since)}";
+                if (!string.IsNullOrWhiteSpace(cursor))
+                    url += $"&cursor={Uri.EscapeDataString(cursor)}";
 
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var page = JsonConvert.DeserializeObject<PackageSyncPage>(json) ?? new PackageSyncPage();
-
-            foreach (var pkg in page.Packages)
-            {
-                if (!string.IsNullOrWhiteSpace(pkg.Contents))
+                var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
                 {
-                    try
+                    string error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    Libmiroppb.Log($"Failed to get package changes: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
+                    return new PackageSyncPage { Success = false };
+                }
+
+                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var page = JsonConvert.DeserializeObject<PackageSyncPage>(json) ?? new PackageSyncPage();
+
+                foreach (var pkg in page.Packages)
+                {
+                    if (!string.IsNullOrWhiteSpace(pkg.Contents))
                     {
-                        pkg.Recipient_Contents = JsonConvert.DeserializeObject<ObservableCollection<Contents>>(pkg.Contents) ?? new ObservableCollection<Contents>();
+                        try
+                        {
+                            pkg.Recipient_Contents = JsonConvert.DeserializeObject<ObservableCollection<Contents>>(pkg.Contents) ?? new ObservableCollection<Contents>();
+                        }
+                        catch
+                        {
+                            pkg.Recipient_Contents = new ObservableCollection<Contents>();
+                        }
                     }
-                    catch
+                    else
                     {
                         pkg.Recipient_Contents = new ObservableCollection<Contents>();
                     }
                 }
-                else
-                {
-                    pkg.Recipient_Contents = new ObservableCollection<Contents>();
-                }
-            }
 
-            return page;
+                return page;
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception in GetPackageChangesAsync");
+                return new PackageSyncPage { Success = false };
+            }
         }
 
         public void ApplyPackageChanges(ObservableCollection<Package> packages, Package? currentlySelected, IEnumerable<Package> changed)
@@ -144,9 +158,18 @@ namespace PrintAndScan4Ukraine.Data
                 if (package.Removed)
                 {
                     var existing = packages.FirstOrDefault(x => x.Id == package.Id || x.PackageId == package.PackageId);
-                    if (existing != null && (currentlySelected == null || existing.Id != currentlySelected.Id))
+                    if (existing != null)
                     {
-                        packages.Remove(existing);
+                        if (currentlySelected == null || !IsSamePackage(existing, currentlySelected))
+                        {
+                            packages.Remove(existing);
+                        }
+                        else
+                        {
+                            // Do not yank the package out from under the user, but do
+                            // mark it removed so a later save cannot resurrect it.
+                            existing.Removed = true;
+                        }
                     }
                     continue;
                 }
@@ -154,8 +177,7 @@ namespace PrintAndScan4Ukraine.Data
                 var fromPrevious = packages.FirstOrDefault(x => x.Id == package.Id || x.PackageId == package.PackageId);
                 if (fromPrevious != null)
                 {
-                    if (currentlySelected != null &&
-                        (fromPrevious.Id == currentlySelected.Id || fromPrevious.PackageId == currentlySelected.PackageId))
+                    if (currentlySelected != null && IsSamePackage(fromPrevious, currentlySelected))
                     {
                         continue;
                     }
@@ -172,6 +194,10 @@ namespace PrintAndScan4Ukraine.Data
                 }
             }
         }
+
+        private static bool IsSamePackage(Package? a, Package? b)
+            => a != null && b != null &&
+               (a.Id == b.Id || (!string.IsNullOrWhiteSpace(a.PackageId) && a.PackageId == b.PackageId));
 
         public async Task<IEnumerable<Package_Status>?> GetAllStatuses(List<string> ids, bool useArchive = false, CancellationToken cancellationToken = default)
         {
@@ -368,34 +394,103 @@ namespace PrintAndScan4Ukraine.Data
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             var packages = JsonConvert.DeserializeObject<List<Package>>(json) ?? [];
+
+            // The report endpoint returns the raw contents column. Hydrate the
+            // collection the export mapper reads, otherwise exported reports
+            // silently lose their contents.
+            foreach (var pkg in packages)
+                pkg.Recipient_Contents = ParseContents(pkg.Contents);
+
             return packages;
+        }
+
+        private static ObservableCollection<Contents> ParseContents(string? contents)
+        {
+            if (string.IsNullOrWhiteSpace(contents))
+                return new ObservableCollection<Contents>();
+
+            try
+            {
+                return JsonConvert.DeserializeObject<ObservableCollection<Contents>>(contents)
+                    ?? new ObservableCollection<Contents>();
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Failed to parse package contents");
+                return new ObservableCollection<Contents>();
+            }
         }
 
         public async Task<DateTime> GetServerDate(CancellationToken cancellationToken = default)
         {
-            var response = await _httpClient.GetAsync("/server-date", cancellationToken).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                Libmiroppb.Log($"Failed to get server date: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && string.IsNullOrWhiteSpace(Secrets.ApiKey))
+                var response = await _httpClient.GetAsync("/server-date", cancellationToken).ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
                 {
-                    MessageBox.Show("API key is missing. Please contact your administrator.");
+                    var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    Libmiroppb.Log($"Failed to get server date: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
+                    if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && string.IsNullOrWhiteSpace(Secrets.ApiKey))
+                    {
+                        MessageBox.Show("API key is missing. Please contact your administrator.");
+                    }
+                    else
+                    {
+                        MessageBox.Show($"Failed to get server date: {response.StatusCode} - {error}");
+                    }
+                    return DateTime.Now;
                 }
-                else
-                {
-                    MessageBox.Show($"Failed to get server date: {response.StatusCode} - {error}");
-                }
+
+                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var result = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
+                if (result != null && result.TryGetValue("server_time", out var serverTime) &&
+                    DateTime.TryParse(serverTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                    return parsed;
+
                 return DateTime.Now;
             }
-
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var result = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
-            if (result != null && result.TryGetValue("server_time", out var serverTime))
-                return DateTime.Parse(serverTime);
-            else
+            catch (Exception ex)
+            {
+                // Never let a network/API failure escape into an async void caller.
+                Libmiroppb.Log(ex, "Exception in GetServerDate");
                 return DateTime.Now;
+            }
+        }
+
+        public async Task<DateTimeOffset> GetServerDateUtc(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var response = await _httpClient.GetAsync("/server-date", cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    Libmiroppb.Log($"Failed to get server date: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
+                    return DateTimeOffset.UtcNow;
+                }
+
+                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var result = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
+
+                // Preferred: UTC from the server (no timezone guessing).
+                if (result != null && result.TryGetValue("server_time_utc", out var utcText) &&
+                    DateTimeOffset.TryParse(utcText, CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utc))
+                    return utc.ToUniversalTime();
+
+                // Backwards compatibility with servers that only return local time.
+                if (result != null && result.TryGetValue("server_time", out var localText) &&
+                    DateTime.TryParse(localText, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+                    return new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+
+                return DateTimeOffset.UtcNow;
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception in GetServerDateUtc");
+                return DateTimeOffset.UtcNow;
+            }
         }
 
         public async Task<IEnumerable<Package_Status>?> GetStatusByPackage(string packageid, CancellationToken cancellationToken = default)
@@ -443,7 +538,7 @@ namespace PrintAndScan4Ukraine.Data
 
         public async Task<bool> InsertRecord(Package package, CancellationToken cancellationToken = default)
         {
-            Libmiroppb.Log($"Inserting into Database: {JsonConvert.SerializeObject(package)}");
+            Libmiroppb.Log($"Inserting package: {package.PackageId}");
 
             try
             {
@@ -484,25 +579,33 @@ namespace PrintAndScan4Ukraine.Data
 
         public async Task<bool> InsertRecordStatus(List<Package_Status> statuses, CancellationToken cancellationToken = default)
         {
-            var payload = statuses.Select(p => new
+            try
             {
-                id = p.Id,
-                packageid = p.PackageId,
-                createdbyuser = p.Createdbyuser,
-                createddate = p.CreatedDate,
-                status = p.Status
-            });
+                var payload = statuses.Select(p => new
+                {
+                    id = p.Id,
+                    packageid = p.PackageId,
+                    createdbyuser = p.Createdbyuser,
+                    createddate = p.CreatedDate,
+                    status = p.Status
+                });
 
-            var response = await _httpClient.PostAsJsonAsync("/insert-package-statuses", payload, cancellationToken).ConfigureAwait(false);
+                var response = await _httpClient.PostAsJsonAsync("/insert-package-statuses", payload, cancellationToken).ConfigureAwait(false);
 
-            if (!response.IsSuccessStatusCode)
+                if (!response.IsSuccessStatusCode)
+                {
+                    var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    Libmiroppb.Log($"Failed to insert statuses: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
             {
-                var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                Libmiroppb.Log($"Failed to insert statuses: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
+                Libmiroppb.Log(ex, "Exception in InsertRecordStatus");
                 return false;
             }
-
-            return true;
         }
 
         public List<Package_less> MapPackagesAndStatusesToLess(IEnumerable<Package> packages, IEnumerable<Package_Status> statuses)
@@ -558,13 +661,29 @@ namespace PrintAndScan4Ukraine.Data
             return true;
         }
 
+        private static readonly HashSet<string> PersistedPackageProperties =
+        [
+            nameof(Package.PackageId),
+            nameof(Package.Sender_Name),
+            nameof(Package.Sender_Address),
+            nameof(Package.Sender_Phone),
+            nameof(Package.Recipient_Name),
+            nameof(Package.Recipient_Address),
+            nameof(Package.Recipient_Phone),
+            nameof(Package.Weight),
+            nameof(Package.Value),
+            nameof(Package.Contents),
+            nameof(Package.Delivery)
+        ];
+
         private static void ReplaceProperties(Package? FromPrevious, List<Variance> Variances)
         {
             if (FromPrevious == null) return;
 
+            bool contentsChanged = false;
             foreach (Variance v in Variances)
             {
-                if (string.IsNullOrEmpty(v.Prop))
+                if (string.IsNullOrEmpty(v.Prop) || !PersistedPackageProperties.Contains(v.Prop))
                     continue;
 
                 PropertyInfo? pi = FromPrevious.GetType().GetProperty(v.Prop);
@@ -576,36 +695,49 @@ namespace PrintAndScan4Ukraine.Data
                 if (!object.Equals(current, newVal))
                 {
                     pi.SetValue(FromPrevious, newVal, null);
+                    if (v.Prop == nameof(Package.Contents))
+                        contentsChanged = true;
+                }
+            }
+
+            if (contentsChanged)
+            {
+                try
+                {
+                    FromPrevious.Recipient_Contents = string.IsNullOrWhiteSpace(FromPrevious.Contents)
+                        ? new ObservableCollection<Contents>()
+                        : JsonConvert.DeserializeObject<ObservableCollection<Contents>>(FromPrevious.Contents) ?? new ObservableCollection<Contents>();
+                }
+                catch (Exception ex)
+                {
+                    Libmiroppb.Log(ex, "Failed to parse package contents during refresh");
                 }
             }
         }
 
         private static (bool, List<Variance>) ComparePackages(Package p, Package n)
         {
-            bool same = true;
+            // Only persisted fields matter for a refresh. Transient UI state such as
+            // Modified, NewPackageId or Total must never be copied from the server.
+            List<Variance> rt = p.Compare(n)
+                .Where(v => v.Prop != null && PersistedPackageProperties.Contains(v.Prop))
+                .ToList();
 
-            List<Variance> rt = p.Compare(n);
-            foreach (Variance v in rt)
-            {
-                if (v.Prop == "Recipient_Contents") { }
-                else
-                    same = false;
-            }
-
-            return (same, rt);
+            return (rt.Count == 0, rt);
         }
 
         public async Task<bool> UpdateRecords(List<Package> packages, int type = 0, CancellationToken cancellationToken = default)
         {
             try
             {
+                var packageIds = string.Join(", ", packages.Select(p => p.PackageId));
                 if (type == -2)
                 {
-                    Libmiroppb.Log($"Saving Removed Records: {JsonConvert.SerializeObject(packages.Select(p => p.Id))}");
+                    Libmiroppb.Log($"Saving Removed Records: {packageIds}");
                 }
                 else
                 {
-                    Libmiroppb.Log($"Saving {(type == -1 ? "Previous" : "Current")} Records: {JsonConvert.SerializeObject(packages)}");
+                    Libmiroppb.Log($"Saving {(type == -1 ? "Previous" : "Current")} Records: {packageIds}");
                 }
 
                 foreach (var p in packages)
@@ -619,17 +751,10 @@ namespace PrintAndScan4Ukraine.Data
 
                     if (p.PackageIDModified)
                     {
-                        var newPackageIdLocal = p.NewPackageId?.ToLower();
-
-#if DEBUG
-                        var regex = new Regex("");
-#else
-                        var regex = new Regex("^cv\\d{7,9}us$");
-#endif
-                        var match = regex.Match(newPackageIdLocal ?? string.Empty);
+                        var newPackageIdLocal = p.NewPackageId?.Trim().ToLowerInvariant();
                         bool forceSave = true;
 
-                        if (!match.Success)
+                        if (!IsValidPackageId(newPackageIdLocal))
                         {
                             forceSave = MessageBox.Show(
                                 string.Format(Loc.Tr("PAS4U.MainWindow.NewWrongPackageIDFormat", "New Package ID isn't in the correct format:\n\nScanned: {0}\n\nAppropriate: CV#########US\n\n Force save?"), newPackageIdLocal),

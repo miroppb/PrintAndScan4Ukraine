@@ -1,8 +1,9 @@
-﻿using System;
+﻿using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace PrintAndScan4Ukraine.Model
@@ -11,7 +12,27 @@ namespace PrintAndScan4Ukraine.Model
     {
         // When true, RaisePropertyChanged will be a no-op. Use to avoid UI updates
         // during background operations (autosave) that would disrupt user input.
+        [JsonIgnore]
         public bool SuppressNotify { get; set; } = false;
+
+        // When true, edits to this package are tracked as unsaved changes. Only the
+        // package the user is working on needs tracking, so packages loaded from the
+        // API or cache are not marked dirty by their initial property values.
+        [JsonIgnore]
+        public bool TrackChanges { get; set; } = false;
+
+        private void MarkModified()
+        {
+            if (TrackChanges)
+                Modified = true;
+        }
+
+        public Package()
+        {
+            // The default collection never goes through the property setter, so
+            // attach its change handlers here as well.
+            AttachContents(_recipient_contents);
+        }
 
         public int Id { get; set; }
         private string _PackageId = string.Empty;
@@ -21,6 +42,7 @@ namespace PrintAndScan4Ukraine.Model
             get => _PackageId;
             set
             {
+                if (_PackageId == value) return;
                 _PackageId = value;
                 RaisePropertyChanged();
             }
@@ -33,10 +55,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Sender_Name;
             set
             {
-                if (_Sender_Name != string.Empty && _Sender_Name != value)
-                    Modified = true;
-
+                if (_Sender_Name == value) return;
                 _Sender_Name = value;
+                MarkModified();
                 RaisePropertyChanged();
             }
         }
@@ -49,10 +70,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Sender_Address;
             set
             {
-                if (_Sender_Address != string.Empty && _Sender_Address != value)
-                    Modified = true;
-
+                if (_Sender_Address == value) return;
                 _Sender_Address = value;
+                MarkModified();
                 RaisePropertyChanged();
             }
         }
@@ -65,10 +85,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Sender_Phone;
             set
             {
-                if (_Sender_Phone != string.Empty && _Sender_Phone != value)
-                    Modified = true;
-
+                if (_Sender_Phone == value) return;
                 _Sender_Phone = value;
+                MarkModified();
                 RaisePropertyChanged();
                 ValidatePhone(nameof(Sender_Phone), value);
             }
@@ -81,10 +100,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Recipient_Name;
             set
             {
-                if (_Recipient_Name != string.Empty && _Recipient_Name != value)
-                    Modified = true;
-
+                if (_Recipient_Name == value) return;
                 _Recipient_Name = value;
+                MarkModified();
                 RaisePropertyChanged();
             }
         }
@@ -96,10 +114,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Recipient_Address;
             set
             {
-                if (_Recipient_Address != string.Empty && _Recipient_Address != value)
-                    Modified = true;
-
+                if (_Recipient_Address == value) return;
                 _Recipient_Address = value;
+                MarkModified();
                 RaisePropertyChanged();
             }
         }
@@ -111,10 +128,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Recipient_Phone;
             set
             {
-                if (_Recipient_Phone != string.Empty && _Recipient_Phone != value)
-                    Modified = true;
-
+                if (_Recipient_Phone == value) return;
                 _Recipient_Phone = value;
+                MarkModified();
                 RaisePropertyChanged();
                 ValidatePhone(nameof(Recipient_Phone), value);
             }
@@ -127,10 +143,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Weight;
             set
             {
-                if (_Weight != null && _Weight != value)
-                    Modified = true;
-
+                if (_Weight == value) return;
                 _Weight = value;
+                MarkModified();
                 RaisePropertyChanged();
             }
         }
@@ -141,10 +156,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Value;
             set
             {
-                if (_Value != null && _Value != value)
-                    Modified = true;
-
+                if (_Value == value) return;
                 _Value = value;
+                MarkModified();
                 if (value != null)
                     Total = ((double)value!).ToString("$0.00");
                 RaisePropertyChanged();
@@ -158,10 +172,44 @@ namespace PrintAndScan4Ukraine.Model
             get => _recipient_contents;
             set
             {
-                _recipient_contents = value ?? new ObservableCollection<Contents>();
+                var newValue = value ?? new ObservableCollection<Contents>();
+                if (ReferenceEquals(_recipient_contents, newValue)) return;
+
+                DetachContents(_recipient_contents);
+                _recipient_contents = newValue;
+                AttachContents(_recipient_contents);
                 RaisePropertyChanged();
             }
         }
+
+        private void AttachContents(ObservableCollection<Contents> contents)
+        {
+            contents.CollectionChanged += RecipientContents_CollectionChanged;
+            foreach (var item in contents)
+                item.PropertyChanged += ContentsItem_PropertyChanged;
+        }
+
+        private void DetachContents(ObservableCollection<Contents> contents)
+        {
+            contents.CollectionChanged -= RecipientContents_CollectionChanged;
+            foreach (var item in contents)
+                item.PropertyChanged -= ContentsItem_PropertyChanged;
+        }
+
+        private void RecipientContents_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (e.OldItems != null)
+                foreach (Contents item in e.OldItems)
+                    item.PropertyChanged -= ContentsItem_PropertyChanged;
+
+            if (e.NewItems != null)
+                foreach (Contents item in e.NewItems)
+                    item.PropertyChanged += ContentsItem_PropertyChanged;
+
+            MarkModified();
+        }
+
+        private void ContentsItem_PropertyChanged(object? sender, PropertyChangedEventArgs e) => MarkModified();
 
         private string? _Total = "$0.00";
 
@@ -183,7 +231,9 @@ namespace PrintAndScan4Ukraine.Model
             get => _Delivery;
             set
             {
+                if (_Delivery == value) return;
                 _Delivery = value;
+                MarkModified();
                 RaisePropertyChanged();
             }
         }
@@ -201,15 +251,13 @@ namespace PrintAndScan4Ukraine.Model
             get => _NewPackageId;
             set
             {
-                if (_NewPackageId != value)
-                {
-                    _NewPackageId = value;
-                    if (value != PackageId)
-                        PackageIDModified = true;
-                    RaisePropertyChanged();
-                    if (IsPackageBeingEdited)
-                        _ = ValidateNewPackageIdAsync();
-                }
+                if (_NewPackageId == value) return;
+                _NewPackageId = value;
+                if (IsPackageBeingEdited)
+                    PackageIDModified = !string.Equals(value, PackageId, StringComparison.OrdinalIgnoreCase);
+                RaisePropertyChanged();
+                if (IsPackageBeingEdited)
+                    _ = ValidateNewPackageIdAsync();
             }
         }
 
@@ -270,13 +318,38 @@ namespace PrintAndScan4Ukraine.Model
         public string? Statuses { get; set; }
     }
 
-    public class Contents
+    public class Contents : INotifyPropertyChanged
     {
         public Contents()
         {
         }
-        public string Name { get; set; } = string.Empty;
-        public int Amount { get; set; }
+
+        private string _name = string.Empty;
+        private int _amount;
+
+        public string Name
+        {
+            get => _name;
+            set
+            {
+                if (_name == value) return;
+                _name = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+            }
+        }
+
+        public int Amount
+        {
+            get => _amount;
+            set
+            {
+                if (_amount == value) return;
+                _amount = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Amount)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 
     public class PackageCache
@@ -291,6 +364,7 @@ namespace PrintAndScan4Ukraine.Model
         public List<Package> Packages { get; set; } = new();
         public string? NextCursor { get; set; }
         public string? ServerTime { get; set; }
+        public bool Success { get; set; } = true;
     }
 
     public class MissingPackages

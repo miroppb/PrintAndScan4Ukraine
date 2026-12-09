@@ -11,6 +11,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -21,6 +22,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 	public partial class PackagesViewModel : ClosableViewModel, INotifyPropertyChanged
 	{
 		private readonly IPackageDataProvider _packageDataProvider;
+		private readonly SemaphoreSlim _saveGate = new(1, 1);
 
 		private string? _lastSyncToken;
 		private List<string> barCodes = new();
@@ -80,18 +82,24 @@ namespace PrintAndScan4Ukraine.ViewModel
 			ShowVerifyPackagesCommand = new DelegateCommand(ExecuteShowVerifyPackages, () => AccessToSeePackages & CanAddNew);
 
 
-            CheckSystemTime();
+            _ = CheckSystemTimeAsync();
 		}
 
-        private async void CheckSystemTime()
+        private async Task CheckSystemTimeAsync()
 		{
-			DateTime SysDate = DateTime.Now;
-			DateTime ServDate = await _packageDataProvider.GetServerDate();
-			TimeSpan diff = SysDate > ServDate ? SysDate - ServDate : ServDate - SysDate;
-			if (diff.TotalHours > 1)
+			try
 			{
-				Libmiroppb.Log("System time out of sync");
-				MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.SystemTimeOutOfSync", "We detected that the current system time is out of sync. Please fix or run this application as Administrator")}");
+				DateTimeOffset serverUtc = await _packageDataProvider.GetServerDateUtc().ConfigureAwait(true);
+				TimeSpan diff = (DateTimeOffset.UtcNow - serverUtc).Duration();
+				if (diff.TotalHours > 1)
+				{
+					Libmiroppb.Log("System time out of sync");
+					MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.SystemTimeOutOfSync", "We detected that the current system time is out of sync. Please fix or run this application as Administrator")}");
+				}
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception in CheckSystemTime");
 			}
 		}
 
@@ -107,13 +115,16 @@ namespace PrintAndScan4Ukraine.ViewModel
                     _selectedPackage.PropertyChanged -= SelectedPackage_PropertyChanged;
 
                     if (_selectedPackage.Modified)
-                        _ = Save(_selectedPackage, -1); // Save previous package
+                        _ = SavePreviousPackageAsync(_selectedPackage); // Save previous package
                 }
 
                 _selectedPackage = value;
 
                 if (_selectedPackage != null)
                 {
+                    // Edits are tracked only for packages the user has opened, so
+                    // loading the list from the API/cache never marks everything dirty.
+                    _selectedPackage.TrackChanges = true;
                     _selectedPackage.ErrorsChanged += SelectedPackage_ErrorsChanged;
                     _selectedPackage.PropertyChanged += SelectedPackage_PropertyChanged;
                 }
@@ -122,7 +133,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 				if (_selectedPackage != null)
 				{
 					IsSelectedPackageShowing = Visibility.Visible;
-					_ = GetPackageLastStatus();
+					_ = GetPackageLastStatusSafe();
 					SelectedPackage.NewPackageId = SelectedPackage.PackageId.ToLower();
 					StaticSelectedPackage = SelectedPackage;
 					ScrollListBox?.Invoke(this, EventArgs.Empty);
@@ -145,9 +156,41 @@ namespace PrintAndScan4Ukraine.ViewModel
             SaveCommand.RaiseCanExecuteChanged();
         }
 
+        private async Task SavePreviousPackageAsync(Package package)
+        {
+            try
+            {
+                await Save(package, -1).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception saving package on selection change");
+            }
+        }
+
+        private async Task GetPackageLastStatusSafe()
+        {
+            try
+            {
+                await GetPackageLastStatus().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception loading last package status");
+            }
+        }
+
         private async Task GetPackageLastStatus()
 		{
-			var statuses = await _packageDataProvider.GetStatusByPackage(_selectedPackage!.PackageId);
+			var package = _selectedPackage;
+			if (package == null) return;
+
+			var statuses = await _packageDataProvider.GetStatusByPackage(package.PackageId).ConfigureAwait(true);
+
+			// The user may have selected another package while the request was in
+			// flight; never show the previous package's status on the new selection.
+			if (!ReferenceEquals(_selectedPackage, package)) return;
+
 			SelectedPackageLastStatus = statuses?.LastOrDefault();
 		}
 
@@ -410,13 +453,12 @@ namespace PrintAndScan4Ukraine.ViewModel
             set
             {
                 if (_searchQuery == value) return;
-                _searchQuery = value;
+                _searchQuery = value ?? string.Empty;
                 RaisePropertyChanged();
+                // Only refresh the view. Do not auto-select the first hit: a
+                // selection change would save the previous package and fetch its
+                // statuses on every keystroke, which caused lag/caret jumps.
                 _filteredView?.Refresh();
-				if (FilteredPackages != null && !FilteredPackages.IsEmpty)
-                {
-                    SelectedPackage = FilteredPackages.Cast<Package>().First();
-                }
             }
         }
 

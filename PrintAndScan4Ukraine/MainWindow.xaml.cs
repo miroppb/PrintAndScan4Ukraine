@@ -19,7 +19,7 @@ namespace PrintAndScan4Ukraine
 				CodingSeb.Localization.Loc.Instance.CurrentLanguage = savedLanguage;
 
 			string? apiToken = !string.IsNullOrEmpty(Secrets.ApiKey) ? Secrets.ApiKey : null;
-			var apiService = new ApiService(apiToken);
+			var apiService = ApiService.Create();
 			var mainDataProvider = new APIMainDataProvider(apiService);
 			// Creating the view model runs access check and may prompt to switch
 			// to Russian; doing this before InitializeComponent ensures the chosen

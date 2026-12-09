@@ -45,8 +45,8 @@ namespace PrintAndScan4Ukraine.ViewModel
 			Libmiroppb.ConfigureLogger(Secrets.LogHostName, "PrintAndScan4Ukraine", Assembly.GetEntryAssembly()!.GetName().Version?.ToString());
 #endif
             LocalizationLoader.Instance.FileLanguageLoaders.Add(new JsonFileLoader());
-			var languageDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Language");
-			if (System.IO.Directory.Exists(languageDir))
+			var languageDir = Path.Combine(AppContext.BaseDirectory, "Language");
+			if (Directory.Exists(languageDir))
 				LocalizationLoader.Instance.AddDirectory(languageDir);
 
 			_mainDataProvider = mainDataProvider;
@@ -54,56 +54,84 @@ namespace PrintAndScan4Ukraine.ViewModel
 			ScanCommand = new DelegateCommand(ClickScan, () => CanScan);
 
 			IsOnline = InternetAvailability.IsInternetAvailable();
-			Task<int> done = Task.Run(GetAccess);
-			int d = done.Result;
 
-			Loc.Instance.CurrentLanguage = AppSettingsManager.GetLanguage() ?? Loc.Instance.CurrentLanguage;
-			if (!CurrentUser.Lang.Contains("en") && Loc.Instance.CurrentLanguage == "en")
+			// Do not block the UI thread on a network call in the constructor.
+			// The window can appear immediately; commands stay disabled until the
+			// access check finishes.
+			_ = InitializeAsync();
+		}
+
+		private async Task InitializeAsync()
+		{
+			try
 			{
-				if (MessageBox.Show("Мы обнаружили что ваш язык не английский. Поменять на русский?", "", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+				await GetAccessAsync().ConfigureAwait(true);
+
+				Loc.Instance.CurrentLanguage = AppSettingsManager.GetLanguage() ?? Loc.Instance.CurrentLanguage;
+				if (!CurrentUser.Lang.Contains("en") && Loc.Instance.CurrentLanguage == "en")
 				{
-					Loc.Instance.CurrentLanguage = "ru";
-					AppSettingsManager.SetLanguage("ru");
+					if (MessageBox.Show("Мы обнаружили что ваш язык не английский. Поменять на русский?", "", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+					{
+						Loc.Instance.CurrentLanguage = "ru";
+						AppSettingsManager.SetLanguage("ru");
+					}
 				}
+
+				var localTimeZone = TimeZoneInfo.Local;
+				Libmiroppb.Log($"Current timezone is: {localTimeZone.DisplayName} and time is: {DateTime.Now}");
+
+				SetupHeartbeatTimer();
+
+				// Subscribe before starting; an immediate result must not be missed.
+				AutoUpdater.CheckForUpdateEvent -= AutoUpdaterOnCheckForUpdateEvent;
+				AutoUpdater.CheckForUpdateEvent += AutoUpdaterOnCheckForUpdateEvent;
+				AutoUpdater.Start(Secrets.GetUpdateURL()); // check even if the user never opens Scan
 			}
-
-			var localTimeZone = TimeZoneInfo.Local;
-			Libmiroppb.Log($"Current timezone is: {localTimeZone.DisplayName} and time is: {DateTime.Now}");
-
-			SetupHeartbeatTimer();
-
-			AutoUpdater.Start(Secrets.GetUpdateURL()); //lets check for an update, in case user doesn't go to Scan
-			AutoUpdater.CheckForUpdateEvent += AutoUpdaterOnCheckForUpdateEvent;
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception during startup initialization");
+			}
+			finally
+			{
+				IsInitializing = false;
+			}
 		}
 
 		private async void AutoUpdaterOnCheckForUpdateEvent(UpdateInfoEventArgs args)
 		{
-			if (args.Error == null)
+			try
 			{
-				if (args.IsUpdateAvailable)
+				if (args.Error == null)
 				{
-					if (args.Mandatory.Value)
+					if (args.IsUpdateAvailable)
 					{
-						MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Update", "A mandatory update is available. The application will now update and restart.")}");
-						AutoUpdater.ShowUpdateForm(args);
-						CloseApplication();
+						if (args.Mandatory.Value)
+						{
+							MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Update", "A mandatory update is available. The application will now update and restart.")}");
+							AutoUpdater.ShowUpdateForm(args);
+							CloseApplication();
+						}
+						else
+						{
+							AutoUpdater.ShowUpdateForm(args);
+						}
 					}
-					else
+				}
+				else
+				{
+					// Only log and upload the error if the update-server is offline, but do not show the error message to the user
+					Libmiroppb.Log($"Error Checking for Update: {args.Error.Message}");
+
+					// Do not show the error message if the update-server is offline (e.g., network error, server not found)
+					if (args.Error is not System.Net.WebException)
 					{
-						AutoUpdater.ShowUpdateForm(args);
+						MessageBox.Show($"Error checking for update: {args.Error.Message}");
 					}
 				}
 			}
-			else
+			catch (Exception ex)
 			{
-				// Only log and upload the error if the update-server is offline, but do not show the error message to the user
-				Libmiroppb.Log($"Error Checking for Update: {args.Error.Message}");
-
-				// Do not show the error message if the update-server is offline (e.g., network error, server not found)
-				if (args.Error is not System.Net.WebException)
-				{
-					MessageBox.Show($"Error checking for update: {args.Error.Message}");
-				}
+				Libmiroppb.Log(ex, "Exception handling an update check result");
 			}
 		}
 
@@ -114,7 +142,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		private void SetupHeartbeatTimer()
 		{
-			Libmiroppb.Log("Setting up saving every 1 minute");
+			Libmiroppb.Log("Setting up heartbeat every 1 minute");
 			CheckinTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
 			CheckinTimer.Tick += async (sender, e) =>
 			{
@@ -157,6 +185,20 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
+		private bool _isInitializing = true;
+		public bool IsInitializing
+		{
+			get => _isInitializing;
+			set
+			{
+				if (_isInitializing == value) return;
+				_isInitializing = value;
+				RaisePropertyChanged();
+				PrintCommand.RaiseCanExecuteChanged();
+				ScanCommand.RaiseCanExecuteChanged();
+			}
+		}
+
 
 		private bool _isVisible = true;
 
@@ -186,19 +228,21 @@ namespace PrintAndScan4Ukraine.ViewModel
 		}
 		public static Users GetUser() => _CurrentUser!;
 
-		public bool CanPrint => CurrentUser.Access.HasFlag(Access.Print);
+		public bool CanPrint => !IsInitializing && CurrentUser.Access.HasFlag(Access.Print);
 
-		public static bool CanScan => true;
+		// Scan stays available to everyone once initialization finishes; individual
+		// fields are hidden by access level inside PackagesViewModel.
+		public bool CanScan => !IsInitializing;
 
-		public async Task<int> GetAccess()
+		public async Task GetAccessAsync()
 		{
 			if (IsOnline)
-				CurrentUser = await _mainDataProvider.GetUserFromComputerNameAsync(Environment.MachineName);
+				CurrentUser = await _mainDataProvider.GetUserFromComputerNameAsync(Environment.MachineName).ConfigureAwait(true);
 			else
 				CurrentUser.Access = Access.None;
+
 			if (CurrentUser.Access == Access.None)
 				MessageBox.Show(Loc.Tr("PAS4U.NoAccess", "You don't have any access to this application, or you're offline. Please contact your administrator."));
-			return 0;
 		}
 
 	}

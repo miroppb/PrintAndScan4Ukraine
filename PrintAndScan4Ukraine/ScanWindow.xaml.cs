@@ -1,5 +1,6 @@
 ﻿using AutoUpdaterDotNET;
 using CodingSeb.Localization;
+using Microsoft.Win32;
 using miroppb;
 using PrintAndScan4Ukraine.Connection;
 using PrintAndScan4Ukraine.Data;
@@ -34,7 +35,7 @@ namespace PrintAndScan4Ukraine
 			InitializeComponent();
 
 			Libmiroppb.Log($"Welcome to Print And (Scan) 4 Ukraine. v{Assembly.GetEntryAssembly()!.GetName().Version}");
-			_viewModel = new PackagesViewModel(new APIPackageDataProvider(new ApiService(Secrets.ApiKey)), MainViewModel.GetUser());
+			_viewModel = new PackagesViewModel(new APIPackageDataProvider(ApiService.Create()), MainViewModel.GetUser());
 			DataContext = _viewModel;
 			Loaded += ScanWindow_Loaded;
 			_viewModel.ScrollListBox += ViewModel_ScrollListBox;
@@ -87,23 +88,92 @@ namespace PrintAndScan4Ukraine
 
 		private async void ScanWindow_Loaded(object sender, RoutedEventArgs e)
 		{
-			_viewModel.IsOnline = InternetAvailability.IsInternetAvailable();
-			await Task.Delay(20);
-			await _viewModel.LoadAsync();
-			SetupUpdater();
-			SetupSavingOften();
-			SetupReloadingPackages();
-			SetupOnlineCheck();
-			PreviewKeyDown += ScanWindow_PreviewKeyDown; //iffy
+			try
+			{
+				_viewModel.IsOnline = InternetAvailability.IsInternetAvailable();
+				await Task.Delay(20);
+				await _viewModel.LoadAsync();
+				SetupUpdater();
+				SetupSavingOften();
+				SetupReloadingPackages();
+				SetupOnlineCheck();
+				PreviewKeyDown += ScanWindow_PreviewKeyDown; //iffy
 
-			AutoUpdater.ApplicationExitEvent += AutoUpdater_ApplicationExitEvent;
-            Closing += ScanWindow_Closing;
-        }
+				AutoUpdater.ApplicationExitEvent += AutoUpdater_ApplicationExitEvent;
+				SystemEvents.PowerModeChanged += SystemEvents_PowerModeChanged;
+				SystemEvents.SessionSwitch += SystemEvents_SessionSwitch;
+				Closing += ScanWindow_Closing;
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception loading the Scan window");
+				MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+			}
+		}
 
+        private bool _closeHandled;
         private async void ScanWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
-            Libmiroppb.Log("Application closing");
-			await Task.Delay(1000); //delay to allow log to write before app closes, otherwise log may not show application closing
+            if (_closeHandled) return;
+
+            // An async void Closing handler returns at the first await, so the
+            // window used to close before the delay and the log were written.
+            e.Cancel = true;
+            _closeHandled = true;
+
+            StopTimers();
+            PreviewKeyDown -= ScanWindow_PreviewKeyDown;
+            AutoUpdater.ApplicationExitEvent -= AutoUpdater_ApplicationExitEvent;
+            SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged;
+            SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
+
+            try
+            {
+                await Task.Delay(1000); // allow the log to flush before exit
+                Libmiroppb.Log("Application closing");
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception while closing the Scan window");
+            }
+
+            Close();
+        }
+
+        private void SystemEvents_PowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Resume)
+                _ = ResumeAsync();
+        }
+
+        private void SystemEvents_SessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon)
+                _ = ResumeAsync();
+        }
+
+        private async Task ResumeAsync()
+        {
+            try
+            {
+                _viewModel.IsOnline = InternetAvailability.IsInternetAvailable();
+                // Refresh the short-lived token before the user's next action.
+                await SessionManager.Instance.GetValidTokenAsync();
+                await _viewModel.ReloadPackagesAndUpdateIfChanged();
+                Libmiroppb.Log("Resumed: connection and session refreshed");
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception resuming after sleep/unlock");
+            }
+        }
+
+        private void StopTimers()
+        {
+            UpdaterTimer?.Stop();
+            OnlineCheckTimer?.Stop();
+            SavingOftenTimer?.Stop();
+            ReloadingPackagesTimer?.Stop();
         }
 
         private async void ScanWindow_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -155,18 +225,20 @@ namespace PrintAndScan4Ukraine
 
 		DispatcherTimer SavingOftenTimer = new();
 		DispatcherTimer ReloadingPackagesTimer = new();
+		DispatcherTimer? UpdaterTimer;
+		DispatcherTimer? OnlineCheckTimer;
 
-		private static void SetupUpdater()
+		private void SetupUpdater()
 		{
 			int minutes = 2;
 			Libmiroppb.Log($"Setting up the Updater for every {minutes} minutes");
-			DispatcherTimer timer = new() { Interval = TimeSpan.FromMinutes(minutes) };
-			timer.Tick += delegate
+			UpdaterTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(minutes) };
+			UpdaterTimer.Tick += delegate
 			{
 				Libmiroppb.Log("Checking for update...");
 				AutoUpdater.Start(Secrets.GetUpdateURL());
 			};
-			timer.Start();
+			UpdaterTimer.Start();
 
 			Libmiroppb.Log("Checking for update...");
 			AutoUpdater.Start(Secrets.GetUpdateURL()); //Checking for update on start
@@ -202,7 +274,14 @@ namespace PrintAndScan4Ukraine
             };
             ReloadingPackagesTimer.Tick += async (_, _) =>
             {
-                await _viewModel.ReloadPackagesAndUpdateIfChanged();
+                try
+                {
+                    await _viewModel.ReloadPackagesAndUpdateIfChanged();
+                }
+                catch (Exception ex)
+                {
+                    Libmiroppb.Log(ex, "Exception in the package refresh timer");
+                }
             };
             ReloadingPackagesTimer.Start();
         }
@@ -211,12 +290,12 @@ namespace PrintAndScan4Ukraine
 		{
 			int minutes = 1;
 			Libmiroppb.Log($"Setting up checking Internet every {minutes} minutes");
-			DispatcherTimer timer = new() { Interval = TimeSpan.FromMinutes(minutes) };
-			timer.Tick += delegate
+			OnlineCheckTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(minutes) };
+			OnlineCheckTimer.Tick += delegate
 			{
 				_viewModel.IsOnline = InternetAvailability.IsInternetAvailable();
 			};
-			timer.Start();
+			OnlineCheckTimer.Start();
 		}
 
 		private void MnuEnglish_Click(object sender, RoutedEventArgs e)

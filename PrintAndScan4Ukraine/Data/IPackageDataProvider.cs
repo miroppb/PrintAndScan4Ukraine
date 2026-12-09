@@ -27,6 +27,7 @@ namespace PrintAndScan4Ukraine.Data
         Task<IEnumerable<Package>> GetPackagesAsync(List<string> packages, bool useArchive = false, CancellationToken cancellationToken = default);
         List<Package_less> MapPackagesAndStatusesToLess(IEnumerable<Package> packages, IEnumerable<Package_Status> statuses);
         Task<DateTime> GetServerDate(CancellationToken cancellationToken = default);
+        Task<DateTimeOffset> GetServerDateUtc(CancellationToken cancellationToken = default);
         Task<long> UploadExportedFile(string fileName, CancellationToken cancellationToken = default);
         Task<IEnumerable<Package>> FindRepeatingRecipientsAsync(List<string> package_ids, int max_allowed = 3, CancellationToken cancellationToken = default);
         Task<IEnumerable<Export>> FindRecentExports(CancellationToken cancellationToken = default);

@@ -1,3 +1,0 @@
-﻿using Time;
-
-ResyncTime.TryToResyncTime();

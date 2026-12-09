@@ -93,7 +93,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 					SearchParam = searchValue;
 
 				//search for item(s) with DataProvider
-				IPackageDataProvider _provider = new APIPackageDataProvider(new ApiService(Secrets.ApiKey));
+				IPackageDataProvider _provider = new APIPackageDataProvider(ApiService.Create());
 				PreviousShipments.Clear();
 				SelectedShipment = null;
 

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<InstallForgeProject>
+  <Metadata productVersion="1.6.1" projectFileVersion="2.0"/>
+  <ProductInformation>
+    <Name>Print And Scan 4 Ukraine</Name>
+    <Version>1.8.2.0</Version>
+    <CompanyName>Miro Shtyba</CompanyName>
+    <WebURI/>
+  </ProductInformation>
+  <InstallerConfiguration>
+    <Prerequisites>
+      <OperatingSystem check="true">
+        <WindowsXP>false</WindowsXP>
+        <WindowsServer2003>false</WindowsServer2003>
+        <WindowsVista>false</WindowsVista>
+        <WindowsServer2008>false</WindowsServer2008>
+        <Windows7>false</Windows7>
+        <Windows8>false</Windows8>
+        <Windows10>true</Windows10>
+        <WindowsServer2016>false</WindowsServer2016>
+        <WindowsServer2019>false</WindowsServer2019>
+        <WindowsServer2022>false</WindowsServer2022>
+        <Windows11>true</Windows11>
+        <WindowsServer2025>false</WindowsServer2025>
+      </OperatingSystem>
+    </Prerequisites>
+    <UserInterface>
+      <WizardImage filePath="&lt;main&gt;"/>
+      <HeaderImage filePath="&lt;main&gt;"/>
+      <Label isEnabled="true"/>
+      <VisualStyle isEnabled="true"/>
+    </UserInterface>
+    <InstallationFiles defaultInstallationPath="&lt;ProgramFilesX64&gt;\&lt;Company&gt;\&lt;AppName&gt;\" isDefaultInstallationPathAlterable="true">
+      <InstallationFile size="N/A" type="[Folder]">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\Images\</InstallationFile>
+      <InstallationFile size="N/A" type="[Folder]">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\Language\</InstallationFile>
+      <InstallationFile size="N/A" type="ico">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\barcode.ico</InstallationFile>
+      <InstallationFile size="N/A" type="config">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\libmiroppb.dll.config</InstallationFile>
+      <InstallationFile size="N/A" type="config">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\PrintAndScan4Ukraine.dll.config</InstallationFile>
+      <InstallationFile size="N/A" type="exe">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\PrintAndScan4Ukraine.exe</InstallationFile>
+    </InstallationFiles>
+    <Languages>
+      <Language>English</Language>
+      <Language>Pу́сский</Language>
+    </Languages>
+    <Variables/>
+    <Commands/>
+    <Registry/>
+    <Shortcuts defaultPath="&lt;AppName&gt;\" isDefaultPathAlterable="false" isCreateStartmenuShortcutsForAllUsers="false" isCreateDesktopShortcutsForAllUsers="false">
+      <Shortcut destination="Desktop" name="PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0"/>
+      <Shortcut destination="Startmenu" name="PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0"/>
+      <Shortcut destination="Startmenu" name="Uninstall PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\Uninstall.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0"/>
+    </Shortcuts>
+    <Serials isDialogEnabled="false" count="1000" mask ="#####-#####-#####-#####"/>
+    <SplashScreen isDialogEnabled="false" delayTime="2">
+      <Image filePath=""/>
+      <Sound isEnabled="false" filePath=""/>
+    </SplashScreen>
+    <License isDialogEnabled="false">
+      <Data>e1xydGYxXGFuc2lcYW5zaWNwZzEyNTJcZGVmZjBcbm91aWNvbXBhdFxkZWZsYW5nMTAzM3tcZm9udHRibHtcZjBcZm5pbFxmY2hhcnNldDAgQXJpYWw7fX0NCntcKlxnZW5lcmF0b3IgUmljaGVkMjAgMTAuMC4yNjEwMH1cdmlld2tpbmQ0XHVjMSANClxwYXJkXGZzMjBccGFyDQp9DQoA</Data>
+    </License>
+    <Finish isRebootMachineEnabled="false">
+      <Program executableFilePath="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" isLaunchEnabled="true" arguments=""/>
+    </Finish>
+  </InstallerConfiguration>
+  <UninstallerConfiguration isPackaged="false">
+    <UninstallerExecutableFileName>Uninstall</UninstallerExecutableFileName>
+    <OpenWebURIAfterUninstallation isEnabled="false">https://</OpenWebURIAfterUninstallation>
+    <CustomDisplayIcon isEnabled="false" iconFilePath="&lt;InstallPath&gt;\"/>
+  </UninstallerConfiguration>
+  <VisualUpdateConfiguration isPackaged="false">
+    <ProductName>&lt;AppName&gt;</ProductName>
+    <ProductVersion>&lt;AppVersion&gt;</ProductVersion>
+    <Language>0</Language>
+    <UpdateScriptURIs>
+      <MainURI>http://</MainURI>
+      <FirstMirrorURI>http://</FirstMirrorURI>
+      <SecondMirrorURI>http://</SecondMirrorURI>
+    </UpdateScriptURIs>
+    <updateExecutableFileName>Update</updateExecutableFileName>
+    <proEditionLicenseKey/>
+    <Program executableFilePath="" isLaunchEnabled="false" isTerminationEnabled="false"/>
+  </VisualUpdateConfiguration>
+  <BuildConfiguration>
+    <SetupFilePath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.0.exe</SetupFilePath>
+    <SetupIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</SetupIconPath>
+    <UninstallerIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</UninstallerIconPath>
+    <Compression method="0" level="2"/>
+    <CodeSigning isEnabled="false" signToolCommandLine="/n &quot;Subject&quot; /tr http://timestamp.digicert.com /td sha256 /fd sha256 &quot;&lt;ExecutableFilePath&gt;&quot;"/>
+  </BuildConfiguration>
+</InstallForgeProject>

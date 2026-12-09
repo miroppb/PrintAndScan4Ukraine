@@ -14,7 +14,9 @@ namespace PrintAndScan4Ukraine.ViewModel
         public bool AccessToArrive => CurrentUser.Access.HasFlag(Access.Arrive);
         public bool AccessToDeliver => CurrentUser.Access.HasFlag(Access.Deliver);
         public bool AccessToExport => CurrentUser.Access.HasFlag(Access.Export);
-        public bool CanSave => SelectedPackage != null && !SelectedPackage.HasErrors && IsOnline && SelectedPackage.PackageIdValid && SelectedPackage.PhoneNumbersValid;
+        public bool CanSave => SelectedPackage != null && CanSavePackage(SelectedPackage);
+        internal bool CanSavePackage(Package? package)
+            => package != null && !package.HasErrors && IsOnline && package.PackageIdValid && package.PhoneNumbersValid;
         public bool CanShowHistory => SelectedPackage != null && IsOnline;
         public bool CanShip => CurrentUser.Access.HasFlag(Access.Ship) && IsOnline;
         public bool CanAddNew => CurrentUser.Access.HasFlag(Access.AddNew) && IsOnline;

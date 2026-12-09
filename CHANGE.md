@@ -1,3 +1,16 @@
+v. 1.8.2.0
+
+- Replace the unauthenticated API-key handout with a device-bound login and short-lived session keys
+- Keep full backwards compatibility with the existing long-lived API key during migration
+- Refresh expired session keys silently, including after sleep/hibernate or Windows unlock
+
+v. 1.8.1.0
+
+- Fix offline crash paths, dirty tracking, and failed syncs clearing the cache
+- Stop canceled exports from removing packages and propagate insert/status failures
+- Debounce package-ID validation, fix report contents/status selection, and reduce save races
+- Make cache writes atomic and avoid cross-thread collection updates
+
 v1 1.8.0.6
 
 - Fixed Search text being cut off
