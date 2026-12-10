@@ -566,7 +566,7 @@
           Background="#80808080"
           Visibility="{Binding SpinnerVisible}">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Image gif:ImageBehavior.AnimatedSource="images/loading-loading-forever.gif"
+            <Image gif:ImageBehavior.AnimatedSource="/Images/loading-loading-forever.gif"
                    Height="40" Width="40"
                    Margin="0 0 0 10"/>
             <TextBlock Text="{Binding LoadingText}"

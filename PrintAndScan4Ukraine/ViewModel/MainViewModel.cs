@@ -29,20 +29,18 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 
 		private readonly IMainDataProvider _mainDataProvider;
-		private readonly string? _apiToken;
 
 		public DelegateCommand PrintCommand { get; }
 		public DelegateCommand ScanCommand { get; }
 
 		DispatcherTimer CheckinTimer = new();
 
-		public MainViewModel(IMainDataProvider mainDataProvider, string? token = null)
+		public MainViewModel(IMainDataProvider mainDataProvider)
 		{
-			_apiToken = token;
 #if DEBUG
-			Libmiroppb.ConfigureLogger(Secrets.LogHostName, "PrintAndScan4Ukraine", Assembly.GetEntryAssembly()!.GetName().Version?.ToString(), environment: "Development");
+			Libmiroppb.ConfigureLogger(AppSettingsManager.LogHostName, "PrintAndScan4Ukraine", Assembly.GetEntryAssembly()!.GetName().Version?.ToString(), environment: "Development");
 #else
-			Libmiroppb.ConfigureLogger(Secrets.LogHostName, "PrintAndScan4Ukraine", Assembly.GetEntryAssembly()!.GetName().Version?.ToString());
+			Libmiroppb.ConfigureLogger(AppSettingsManager.LogHostName, "PrintAndScan4Ukraine", Assembly.GetEntryAssembly()!.GetName().Version?.ToString());
 #endif
             LocalizationLoader.Instance.FileLanguageLoaders.Add(new JsonFileLoader());
 			var languageDir = Path.Combine(AppContext.BaseDirectory, "Language");
@@ -85,7 +83,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 				// Subscribe before starting; an immediate result must not be missed.
 				AutoUpdater.CheckForUpdateEvent -= AutoUpdaterOnCheckForUpdateEvent;
 				AutoUpdater.CheckForUpdateEvent += AutoUpdaterOnCheckForUpdateEvent;
-				AutoUpdater.Start(Secrets.GetUpdateURL()); // check even if the user never opens Scan
+				AutoUpdater.Start(AppSettingsManager.UpdateUrl); // check even if the user never opens Scan
 			}
 			catch (Exception ex)
 			{

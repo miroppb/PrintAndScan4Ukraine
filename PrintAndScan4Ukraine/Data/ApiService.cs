@@ -25,7 +25,7 @@ namespace PrintAndScan4Ukraine.Data
 
         private static HttpClient CreateClient(HttpMessageHandler handler) => new(handler, disposeHandler: true)
         {
-            BaseAddress = new Uri(Secrets.ApiBaseUrl.TrimEnd('/') + "/"),
+            BaseAddress = new Uri(AppSettingsManager.ApiBaseUrl.TrimEnd('/') + "/"),
             Timeout = TimeSpan.FromSeconds(30)
         };
 

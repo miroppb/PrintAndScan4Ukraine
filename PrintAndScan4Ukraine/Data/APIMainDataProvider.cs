@@ -3,7 +3,6 @@ using Newtonsoft.Json;
 using PrintAndScan4Ukraine.Model;
 using System;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,10 +37,7 @@ namespace PrintAndScan4Ukraine.Data
                 var content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
 
                 using var request = new HttpRequestMessage(HttpMethod.Post, "/heartbeat") { Content = content };
-                if (!string.IsNullOrEmpty(Secrets.ApiKey))
-                {
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Secrets.ApiKey);
-                }
+                // AuthHandler supplies/refreshes the Bearer token automatically.
 
                 var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
 

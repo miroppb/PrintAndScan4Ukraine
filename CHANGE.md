@@ -1,3 +1,10 @@
+v. 1.8.2.1
+
+- Fix a crash when opening the Scan, Search, or Report windows caused by the loading animation using a working-directory-relative path (it is now embedded)
+- Fix inverted package ID validation and normalize scanned IDs to lowercase
+- Move client configuration from Secrets.cs to appsettings.json, with per-user overrides
+- Ensure barcode.ico is included in the published output
+
 v. 1.8.2.0
 
 - Replace the unauthenticated API-key handout with a device-bound login and short-lived session keys

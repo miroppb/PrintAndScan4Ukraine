@@ -4,7 +4,7 @@
   <Metadata productVersion="1.6.1" projectFileVersion="2.0"/>
   <ProductInformation>
     <Name>Print And Scan 4 Ukraine</Name>
-    <Version>1.8.2.0</Version>
+    <Version>1.8.2.1</Version>
     <CompanyName>Miro Shtyba</CompanyName>
     <WebURI/>
   </ProductInformation>
@@ -32,9 +32,9 @@
       <VisualStyle isEnabled="true"/>
     </UserInterface>
     <InstallationFiles defaultInstallationPath="&lt;ProgramFilesX64&gt;\&lt;Company&gt;\&lt;AppName&gt;\" isDefaultInstallationPathAlterable="true">
-      <InstallationFile size="N/A" type="[Folder]">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\Images\</InstallationFile>
       <InstallationFile size="N/A" type="[Folder]">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\Language\</InstallationFile>
       <InstallationFile size="N/A" type="ico">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\barcode.ico</InstallationFile>
+      <InstallationFile size="N/A" type="config">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\appsettings.json</InstallationFile>
       <InstallationFile size="N/A" type="config">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\libmiroppb.dll.config</InstallationFile>
       <InstallationFile size="N/A" type="config">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\PrintAndScan4Ukraine.dll.config</InstallationFile>
       <InstallationFile size="N/A" type="exe">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\PrintAndScan4Ukraine.exe</InstallationFile>
@@ -82,7 +82,7 @@
     <Program executableFilePath="" isLaunchEnabled="false" isTerminationEnabled="false"/>
   </VisualUpdateConfiguration>
   <BuildConfiguration>
-    <SetupFilePath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.0.exe</SetupFilePath>
+    <SetupFilePath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.1.exe</SetupFilePath>
     <SetupIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</SetupIconPath>
     <UninstallerIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</UninstallerIconPath>
     <Compression method="0" level="2"/>

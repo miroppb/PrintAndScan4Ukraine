@@ -137,7 +137,7 @@
                             IsEnabled="{Binding ExportButtonEnabled}"
                             Style="{StaticResource AccentButton}"
                             Width="120"/>
-                        <Image gif:ImageBehavior.AnimatedSource="images/loading-loading-forever.gif"
+                        <Image gif:ImageBehavior.AnimatedSource="/Images/loading-loading-forever.gif"
                            Height="22" Width="22"
                            Margin="10 0 0 0"
                            Visibility="{Binding SpinnerVisible}"/>

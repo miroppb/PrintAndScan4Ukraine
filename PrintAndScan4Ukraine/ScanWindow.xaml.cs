@@ -236,12 +236,12 @@ namespace PrintAndScan4Ukraine
 			UpdaterTimer.Tick += delegate
 			{
 				Libmiroppb.Log("Checking for update...");
-				AutoUpdater.Start(Secrets.GetUpdateURL());
+				AutoUpdater.Start(AppSettingsManager.UpdateUrl);
 			};
 			UpdaterTimer.Start();
 
 			Libmiroppb.Log("Checking for update...");
-			AutoUpdater.Start(Secrets.GetUpdateURL()); //Checking for update on start
+			AutoUpdater.Start(AppSettingsManager.UpdateUrl); //Checking for update on start
 		}
 
 		private async void AutoUpdater_ApplicationExitEvent()

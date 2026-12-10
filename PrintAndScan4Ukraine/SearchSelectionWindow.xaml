@@ -143,7 +143,7 @@
                         Visibility="{Binding IsSearching, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
-                        <Image gif:ImageBehavior.AnimatedSource="images/loading-loading-forever.gif"
+                        <Image gif:ImageBehavior.AnimatedSource="/Images/loading-loading-forever.gif"
                                Height="56" Width="56"
                                Margin="0 0 0 12"/>
                         <TextBlock Text="{Tr 'PAS4U.SearchSelectionWindow.Searching', DefaultText='Searching...'}"

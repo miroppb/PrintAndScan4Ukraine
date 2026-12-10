@@ -80,7 +80,7 @@ namespace PrintAndScan4Ukraine.Data
             }
             catch (Exception ex)
             {
-                Libmiroppb.Log(ex, "There is no connection to: {Secrets.ApiBaseUrl}");
+                Libmiroppb.Log(ex, $"There is no connection to: {AppSettingsManager.ApiBaseUrl}");
                 MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}1:\n{ex.Message}");
             }
 
@@ -431,14 +431,7 @@ namespace PrintAndScan4Ukraine.Data
                 {
                     var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Failed to get server date: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                    if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && string.IsNullOrWhiteSpace(Secrets.ApiKey))
-                    {
-                        MessageBox.Show("API key is missing. Please contact your administrator.");
-                    }
-                    else
-                    {
-                        MessageBox.Show($"Failed to get server date: {response.StatusCode} - {error}");
-                    }
+                    MessageBox.Show($"Failed to get server date: {response.StatusCode} - {error}");
                     return DateTime.Now;
                 }
 

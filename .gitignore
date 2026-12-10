@@ -374,3 +374,6 @@ secrets.cs
 !PrintAndScan4Ukraine/Properties/PublishProfiles/*.pubxml
 /installation_project.ifp
 /PrintAndScan4Ukraine/Properties/PublishProfiles/win-x64.pubxml
+
+# Local deployment overrides (never commit)
+appsettings.local.json

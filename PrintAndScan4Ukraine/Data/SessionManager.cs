@@ -46,7 +46,7 @@ namespace PrintAndScan4Ukraine.Data
                 MaxConnectionsPerServer = 2
             })
             {
-                BaseAddress = new Uri(Secrets.ApiBaseUrl.TrimEnd('/') + "/"),
+                BaseAddress = new Uri(AppSettingsManager.ApiBaseUrl.TrimEnd('/') + "/"),
                 Timeout = TimeSpan.FromSeconds(30)
             });
 
@@ -55,7 +55,7 @@ namespace PrintAndScan4Ukraine.Data
             _identity = identity;
             _bootstrapClient = bootstrapClient;
             if (_bootstrapClient.BaseAddress == null)
-                _bootstrapClient.BaseAddress = new Uri(Secrets.ApiBaseUrl.TrimEnd('/') + "/");
+                _bootstrapClient.BaseAddress = new Uri(AppSettingsManager.ApiBaseUrl.TrimEnd('/') + "/");
         }
 
         public Users? CurrentUser { get; private set; }
@@ -155,7 +155,6 @@ namespace PrintAndScan4Ukraine.Data
                 _isLegacy = true;
                 _token = legacyKey;
                 _expires = DateTimeOffset.MaxValue;
-                Secrets.ApiKey = legacyKey;
                 Libmiroppb.Log("Using legacy API key returned by the server");
                 return true;
             }
@@ -173,7 +172,6 @@ namespace PrintAndScan4Ukraine.Data
             _isLegacy = false;
             _token = sessionToken;
             _expires = expires;
-            Secrets.ApiKey = string.Empty;
             _identity.SaveSession(sessionToken, expires);
             return true;
         }

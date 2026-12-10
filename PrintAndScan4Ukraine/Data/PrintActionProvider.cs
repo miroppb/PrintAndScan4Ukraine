@@ -185,7 +185,6 @@ namespace PrintAndScan4Ukraine.Data
 
         //public bool FindPackagesBetweenRange(int starting, int ending)
         //{
-        //	using MySqlConnection db = Secrets.GetConnectionString();
         //	return db.ExecuteScalar<int>("SELECT COUNT(id) FROM packages WHERE SUBSTRING(packageid, 3, 9) BETWEEN @starting AND @ending AND packageid LIKE 'cv%us' LIMIT 1", new { starting, ending }) > 0;
         //}
     }

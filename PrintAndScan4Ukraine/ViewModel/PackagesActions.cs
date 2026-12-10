@@ -881,7 +881,10 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		private async Task ValidateAndInsertBarcode(string _barcode)
 		{
-			if (!APIPackageDataProvider.IsValidPackageId(_barcode))
+			// Normalize before comparing with the in-memory list or sending it to the API.
+			_barcode = _barcode.Trim().ToLowerInvariant();
+
+			if (APIPackageDataProvider.IsValidPackageId(_barcode))
 			{
 				if (Packages.FirstOrDefault(x => x.PackageId == _barcode) == null)
 				{
@@ -979,7 +982,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		private void ExecuteCheckUpdate()
 		{
-			AutoUpdater.Start(Secrets.GetUpdateURL());
+			AutoUpdater.Start(AppSettingsManager.UpdateUrl);
 		}
 
         private void ExecuteClearSearch()

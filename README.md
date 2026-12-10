@@ -1,112 +1,179 @@
 # Print And Scan 4 Ukraine
 
-First time diving into WPF and MVVM.
+WPF/MVVM desktop app for tracking humanitarian packages shipped to Ukraine — sender, recipient, contents, weight, value, statuses, printing labels, scanning, exports, and reports.
 
-This application is intended to be used to keep track of packages, along with the sender/recipient/contents/weight/cost, that are shipping across the ocean.
+The client talks to a FastAPI server whose base URL is configured in `appsettings.json` (`main.py`). The app no longer connects directly to MySQL. The real hostname is intentionally not documented here.
 
-Currently uses my personal MariaDB server, but I wrote this to be as open to changes as possible.
+<img src="https://github.com/miroppb/PrintAndScan4Ukraine/blob/master/PrintAndScan4Ukraine/Images/ScanWindow.png?raw=true" alt="Scan window" width="700"/>
 
-<img src="https://github.com/miroppb/PrintAndScan4Ukraine/blob/master/PrintAndScan4Ukraine/Images/ScanWindow.png?raw=true" alt="Screenshot" width="700"/>
+## Current version
+
+**1.8.2.0** — device-bound login with short-lived session keys. See `CHANGE.md` for the full history.
 
 ## Requirements
-Written for .NET 7, but should be backwards compatible in most cases.
 
-## Setup
-Secrets.cs
-```csharp
-public class Secrets
+### Client
+
+- Windows 10/11 x64
+- The published app is self-contained, so no .NET runtime is required on client PCs
+- To build: .NET 10 SDK and Visual Studio 2026 (or `dotnet` CLI)
+- Build dependency: `..\..\libmiroppb\libmiroppb\bin\Release\net8.0\libmiroppb.dll` from the sibling `libmiroppb` repository
+
+### Server
+
+- Ubuntu with Python 3, FastAPI, Uvicorn, PyMySQL, python-dotenv
+- MariaDB/MySQL databases for DEV and PROD
+- Reverse proxy terminating TLS at your configured API hostname
+
+Install server dependencies with:
+
+```bash
+pip install -r requirements.txt
+```
+
+## Solution layout
+
+| Project | Purpose |
+|---|---|
+| `PrintAndScan4Ukraine/` | WPF app (`net10.0-windows7.0`) |
+| `PrintAndScan4UkraineTests/` | MSTest + Moq unit tests (all offline; no live API calls) |
+| `main.py` | FastAPI server |
+| `installation_project.ifp` | InstallForge project for the Windows installer |
+
+The `Time` and old `PAS4U` installer projects were removed.
+
+## Client configuration
+
+All client configuration lives in `appsettings.json`, which ships with the app:
+
+```json
 {
-    public static MySqlConnection GetConnectionString() => new MySqlConnection($"Server={MySqlUrl};Database={MySqlDb};Uid={MySqlUsername};Pwd={MySqlPassword};");
-
-		internal static string GetUpdateURL() => @"###";
-
-		internal static string GetMySQLUrl() => MySqlUrl;
-
-		private const string MySqlUrl = "###";
-		private const string MySqlUsername = "###";
-		private const string MySqlPassword = "###";
-
-#if DEBUG
-		private const string MySqlDb = "###";
-#else
-		private const string MySqlDb = "###";
-#endif
-
-		public const string MySqlPackagesTable = "###";
-		public const string MySqlPackageStatusTable = "###";
-		public const string MySqlUserAccessTable = "###";
+  "Language": "en",
+  "ApiBaseUrl": "https://api.example.invalid",
+  "UpdateUrl": "https://updates.example.invalid/PrintAndScan4Ukraine/update.xml",
+  "LogHostName": "logs.example.invalid",
+  "LogPort": 10015
 }
 ```
 
-Database:
+The committed values are placeholders. Replace them on each deployment, or override them per machine in `%AppData%\PrintAndScan4Ukraine\appsettings.json` (user settings such as the saved language live in the same file there). The user-level file is merged over the installed defaults, so you do not need to repeat values you are not changing.
+
+The package cache and DPAPI-protected auth material are also stored under `%AppData%\PrintAndScan4Ukraine`.
+
+## Authentication (v1.8.2)
+
+The old flow — “send a computer name, get an API key back” — is no longer used by new clients.
+
+1. On first run the app generates a random device secret and stores it DPAPI-protected under `C:\ProgramData\PrintAndScan4Ukraine\device.key` (machine scope). If ProgramData is not writable, it falls back to `%AppData%\PrintAndScan4Ukraine` with user scope.
+2. `/get-user` receives the computer name, version, language, and `device_key`.
+3. The server registers the machine (with `access = 0` if new) and returns a short-lived session token. It never returns the long-lived `api_key`.
+4. The token is cached in a DPAPI-protected `session.dat` and used as `Authorization: Bearer ...` on all API calls.
+5. Tokens are refreshed silently:
+   - before they expire (5-minute buffer),
+   - after a `401` (with one automatic retry),
+   - on resume from sleep/hibernate or Windows unlock.
+
+Session lifetime defaults to 8 hours and can be changed with `SESSION_TTL_SECONDS` on the server.
+
+### Admin workflow
+
+When a new PC first starts, a `users` row appears with `access = 0`. Set the access bitmask on that row:
+
+| Value | Flag |
+|---:|---|
+| 0 | None |
+| 1 | SeePackages |
+| 2 | EditSender |
+| 4 | EditRecipient (`EditReceipient` in code) |
+| 8 | SeeSender |
+| 16 | AddNew |
+| 32 | Ship |
+| 64 | Arrive |
+| 128 | Deliver |
+| 256 | Export |
+| 512 | Print |
+| 1024 | EditPackageID |
+
+Combine values with bitwise OR, e.g. `32 + 64 = 96` for Ship + Arrive.
+
+No API key needs to be generated or distributed for v1.8.2 clients.
+
+To re-enroll a PC (rebuild, lost secret, or suspected compromise):
+
 ```sql
-CREATE DATABASE IF NOT EXISTS `printandscan4ukraine`;
-USE `printandscan4ukraine`;
-
-CREATE TABLE IF NOT EXISTS `access_type` (
-  `type` tinyint(3) unsigned DEFAULT NULL,
-  `access` text DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='For reference';
-
-CREATE TABLE IF NOT EXISTS `packages` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `packageid` text NOT NULL,
-  `sender_name` text DEFAULT NULL,
-  `sender_address` text DEFAULT NULL,
-  `sender_phone` varchar(15) DEFAULT NULL,
-  `recipient_name` text DEFAULT NULL,
-  `recipient_address` text DEFAULT NULL,
-  `recipient_phone` varchar(15) DEFAULT NULL,
-  `weight` text DEFAULT NULL,
-  `contents` text DEFAULT NULL,
-  `value` int(11) DEFAULT NULL,
-  `removed` tinyint(3) unsigned NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
-CREATE TABLE IF NOT EXISTS `package_status` (
-  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `packageid` text NOT NULL,
-  `createddate` datetime NOT NULL,
-  `status` tinyint(3) unsigned NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
-CREATE TABLE IF NOT EXISTS `users` (
-  `id` smallint(5) unsigned NOT NULL AUTO_INCREMENT,
-  `computername` text NOT NULL,
-  `access` tinyint(3) unsigned NOT NULL DEFAULT 0,
-  `comment` text DEFAULT NULL,
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
-CREATE TABLE IF NOT EXISTS `access_type` (
-  `type` tinyint(3) unsigned DEFAULT NULL,
-  `access` text DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='For reference';
-
-INSERT INTO `access_type` (`type`, `access`) VALUES
-	(0, 'None'),
-	(1, 'See Packages'),
-	(2, 'Edit Sender'),
-	(4, 'Edit Recipient'),
-	(8, 'See Sender'),
-	(16, 'Add New'),
-	(32, 'Mark As Shipped'),
-	(64, 'Mark As Arrived'),
-	(128, 'Mark As Delivered'),
-	(512, 'Print Labels'),
-	(256, 'Export');
-
-CREATE TABLE IF NOT EXISTS `status_type` (
-  `id` int(1) unsigned NOT NULL DEFAULT 0,
-  `name` text DEFAULT NULL,
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='For reference';
-
-INSERT INTO `status_type` (`id`, `name`) VALUES
-	(1, 'Scanned New'),
-	(2, 'Scanned Shipped'),
-	(3, 'Scanned Arrived'),
-	(4, 'Scanned Delivered');
+UPDATE users
+SET device_key_hash = NULL, session_token_hash = NULL, session_expires = NULL
+WHERE computername = 'PC-NAME';
 ```
+
+### Backwards compatibility
+
+During migration both flows work:
+
+- Old clients send no `device_key`; `/get-user` behaves as before and returns `api_key`.
+- New clients talking to an old server receive `api_key` and fall back to the legacy key.
+- `verify_api_key` accepts both a valid session token hash and a legacy `api_key`.
+
+Once every client is on 1.8.2+, the legacy branches in `main.py` and `SessionManager` can be removed.
+
+## Server setup
+
+`.env` (not committed) contains:
+
+```text
+DEV_API_KEY=
+DB_DEV_HOST=
+DB_DEV_USER=
+DB_DEV_PASSWORD=
+DB_DEV_DATABASE=
+DB_DEV_PORT=3306
+DB_PROD_HOST=
+DB_PROD_USER=
+DB_PROD_PASSWORD=
+DB_PROD_DATABASE=
+DB_PROD_PORT=3306
+SESSION_TTL_SECONDS=28800
+```
+
+Run with Uvicorn behind the reverse proxy, for example:
+
+```bash
+uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+On startup the server best-effort adds missing columns:
+
+- `users.device_key_hash`, `users.session_token_hash`, `users.session_expires`
+- `packages.updated_at` for delta sync
+
+No manual migration is normally needed. If the DB user cannot run `ALTER TABLE`, startup logs a warning and you must add those columns manually.
+
+## Build, test, publish
+
+```bash
+# restore/build and run the offline unit tests
+dotnet test PrintAndScan4UkraineTests/PrintAndScan4UkraineTests.csproj
+
+# publish a self-contained, compressed single-file x64 app
+dotnet publish PrintAndScan4Ukraine/PrintAndScan4Ukraine.csproj -p:PublishProfile=win-x64
+```
+
+The publish profile writes to `PrintAndScan4Ukraine/bin/Release/net10.0-windows7.0/win-x64/publish/`.
+
+Build the installer with InstallForge (or its CLI):
+
+```powershell
+& "C:\Program Files (x86)\solicus\InstallForge\bin\ifbuildx86.exe" `
+  -i installation_project.ifp `
+  -o .\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.0.exe
+```
+
+The installer places files under `<ProgramFilesX64>\<Company>\<AppName>\` and creates Desktop and Start Menu shortcuts. The app writes settings, cache, and protected auth material outside the install directory, so it does not need write access to Program Files.
+
+## Deploying an update
+
+1. Deploy the updated `main.py` to Ubuntu and restart the API.
+2. Publish the 1.8.2.0 client and build the installer.
+3. Update your AutoUpdater.NET `update.xml` URL to version `1.8.2.0`.
+
+AutoUpdater.NET uses that file; the version in `installation_project.ifp` is independent of it. Keep both at the same version.
