@@ -3,6 +3,7 @@ using PrintAndScan4Ukraine.Command;
 using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.Helpers;
 using PrintAndScan4Ukraine.Model;
+using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -11,7 +12,7 @@ using System.Windows.Data;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-    internal class FindRepeatingRecipientsViewModel : ClosableViewModel, INotifyPropertyChanged
+    public class FindRepeatingRecipientsViewModel : ClosableViewModel
     {
         public ObservableCollection<Export> RecentFiles { get; } =
         new ObservableCollection<Export>();
@@ -33,7 +34,7 @@ namespace PrintAndScan4Ukraine.ViewModel
             }
         }
 
-        public DelegateCommand ProcessFileCommand { get; }
+        public AsyncDelegateCommand ProcessFileCommand { get; }
 
         private readonly IPackageDataProvider _packageDataProvider;
 
@@ -41,7 +42,7 @@ namespace PrintAndScan4Ukraine.ViewModel
         {
             Libmiroppb.Log("Opened Find Repeating Recipients window");
             _packageDataProvider = packageDataProvider;
-            ProcessFileCommand = new DelegateCommand(async _ => await ProcessFile());
+            ProcessFileCommand = new AsyncDelegateCommand(ProcessFileSafeAsync);
 
             var cvs = new CollectionViewSource { Source = OffendingPackages };
             cvs.GroupDescriptions.Add(new PropertyGroupDescription("Sender_Name"));
@@ -53,13 +54,45 @@ namespace PrintAndScan4Ukraine.ViewModel
             GroupedPackages.GroupDescriptions.Add(new PropertyGroupDescription("Sender_Name"));
             GroupedPackages.GroupDescriptions.Add(new PropertyGroupDescription("Recipient_Phone"));
 
-            LoadFiles().ConfigureAwait(false);
+            _ = LoadFilesSafeAsync();
 
+        }
+
+        private async Task LoadFilesSafeAsync()
+        {
+            try
+            {
+                await LoadFiles().ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                // The window is closing.
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception loading recent exports");
+            }
+        }
+
+        private async Task ProcessFileSafeAsync()
+        {
+            try
+            {
+                await ProcessFile().ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                // The window is closing.
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception processing repeating recipients");
+            }
         }
 
         private async Task LoadFiles()
         {
-            var files = await _packageDataProvider.FindRecentExports();
+            var files = await _packageDataProvider.FindRecentExports(LifetimeToken);
 
             RecentFiles.Clear();
             foreach (var f in files)
@@ -71,23 +104,14 @@ namespace PrintAndScan4Ukraine.ViewModel
             if (SelectedFile == null)
                 return;
 
-            var export = await _packageDataProvider.DownloadExportAsync(SelectedFile.Id);
+            var export = await _packageDataProvider.DownloadExportAsync(SelectedFile.Id, LifetimeToken);
             var ids = await ReadAndExtractExport.ExtractPackageIdsFromExportAsync(export);
 
-            var results = await _packageDataProvider.FindRepeatingRecipientsAsync(ids);
+            var results = await _packageDataProvider.FindRepeatingRecipientsAsync(ids, cancellationToken: LifetimeToken);
 
             OffendingPackages.Clear();
             foreach (var p in results)
                 OffendingPackages.Add(p);
         }
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-        protected virtual void RaisePropertyChanged([CallerMemberName] string? propertyName = null)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        }
-
-
-
     }
 }

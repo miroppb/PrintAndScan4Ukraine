@@ -1,6 +1,9 @@
-﻿using PrintAndScan4Ukraine.ViewModel;
+﻿using miroppb;
+using PrintAndScan4Ukraine.ViewModel;
+using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media.Animation;
 
 namespace PrintAndScan4Ukraine
@@ -17,7 +20,7 @@ namespace PrintAndScan4Ukraine
 			InitializeComponent();
 			_viewModel = vm;
 			DataContext = _viewModel;
-			PreviewKeyDown +=  _viewModel.NewPreviewKeyDownEvent;
+			PreviewKeyDown += ScanNewWindow_PreviewKeyDown;
 			_viewModel.ClosingRequest += (sender, e) => Close();
 
             if (DataContext is INotifyPropertyChanged npc)
@@ -35,5 +38,17 @@ namespace PrintAndScan4Ukraine
                 };
             }
         }
+
+		private async void ScanNewWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+		{
+			try
+			{
+				await _viewModel.NewPreviewKeyDownAsync(sender, e);
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception in ScanNewWindow_PreviewKeyDown");
+			}
+		}
 	}
 }

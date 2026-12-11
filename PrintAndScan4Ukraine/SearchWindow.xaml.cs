@@ -24,13 +24,27 @@ namespace PrintAndScan4Ukraine
 
 		private void LstItems_MouseDoubleClick(object sender, MouseButtonEventArgs e)
 		{
-			OpenSelectedPackage();
+			try
+			{
+				OpenSelectedPackage();
+			}
+			catch (System.Exception ex)
+			{
+				miroppb.Libmiroppb.Log(ex, "Exception opening the selected package");
+			}
 		}
 
 		private void LstItems_KeyDown(object sender, KeyEventArgs e)
 		{
-			if (e.Key == Key.Enter)
-				OpenSelectedPackage();
+			try
+			{
+				if (e.Key == Key.Enter)
+					OpenSelectedPackage();
+			}
+			catch (System.Exception ex)
+			{
+				miroppb.Libmiroppb.Log(ex, "Exception opening the selected package");
+			}
 		}
 
 		private void OpenSelectedPackage()
@@ -47,7 +61,7 @@ namespace PrintAndScan4Ukraine
 				return;
 			}
 
-			PackagesViewModel.SearchSelectedPackage = packageId;
+			viewModel.SelectedPackageId = packageId;
 
 			viewModel.ExecuteCloseCommand();
 		}

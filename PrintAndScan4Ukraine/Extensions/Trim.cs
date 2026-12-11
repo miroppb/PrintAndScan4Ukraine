@@ -1,5 +1,4 @@
-﻿using Newtonsoft.Json;
-using PrintAndScan4Ukraine.Model;
+﻿using PrintAndScan4Ukraine.Model;
 using System.Linq;
 
 namespace PrintAndScan4Ukraine.Extensions
@@ -47,12 +46,6 @@ namespace PrintAndScan4Ukraine.Extensions
             foreach (var item in itemsToRemove)
             {
                 pkg.Recipient_Contents.Remove(item);
-            }
-
-            if (pkg.Recipient_Contents.Count > 0)
-            {
-                var serialized = JsonConvert.SerializeObject(pkg.Recipient_Contents);
-                if (serialized != pkg.Contents) pkg.Contents = serialized;
             }
 
             return pkg;

@@ -1,22 +1,15 @@
 ﻿using miroppb;
 using PrintAndScan4Ukraine.Command;
 using PrintAndScan4Ukraine.Data;
+using PrintAndScan4Ukraine.Printing;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-	public partial class PrintViewModel : ClosableViewModel, INotifyPropertyChanged
+	public partial class PrintViewModel : ClosableViewModel
 	{
 		private readonly IPrintDataProvider _dataProvider;
-		public event PropertyChangedEventHandler? PropertyChanged;
-
-		protected virtual void RaisePropertyChanged([CallerMemberName] string? propertyName = null)
-		{
-			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-		}
 
 		public string Error => string.Empty;
 
@@ -45,7 +38,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 		public PrintViewModel(IPrintDataProvider dataProvider)
 		{
 			_dataProvider = dataProvider;
-			PrintCommand = new DelegateCommand(async _ => await Print(), () => CanPrint);
+			PrintCommand = new AsyncDelegateCommand(Print, () => CanPrint);
 			CancelCommand = new DelegateCommand(CancelPrinting, () => CanCancel);
 		}
 
@@ -98,7 +91,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
-		public DelegateCommand PrintCommand { get; }
+		public AsyncDelegateCommand PrintCommand { get; }
 		public DelegateCommand CancelCommand { get; }
 
 		private bool _canPrint = true;
@@ -127,7 +120,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 		{
 			CanPrint = false;
 			Libmiroppb.Log($"Printing from {Starting} to {Ending}, {Copies} copies, to printer {SelectedPrinter}");
-			await _dataProvider.PrintBarcodes(Starting, Ending, Copies, SelectedPrinter);
+			await _dataProvider.PrintBarcodes(Starting, Ending, Copies, SelectedPrinter, LifetimeToken);
 			CanPrint = true;
 		}
 

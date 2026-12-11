@@ -1,7 +1,9 @@
 ﻿using CodingSeb.Localization;
 using miroppb;
 using Newtonsoft.Json;
+using PrintAndScan4Ukraine.Data.Dto;
 using PrintAndScan4Ukraine.Model;
+using PrintAndScan4Ukraine.Services;
 using ServiceStack;
 using System;
 using System.Collections.Generic;
@@ -18,18 +20,24 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
 
 namespace PrintAndScan4Ukraine.Data
 {
-    public class APIPackageDataProvider(IApiService apiService) : IPackageDataProvider
+    public class APIPackageDataProvider : IPackageDataProvider
     {
         private static readonly Regex PackageIdPattern = new("^cv\\d{7,9}us$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static bool IsValidPackageId(string? id)
             => !string.IsNullOrWhiteSpace(id) && PackageIdPattern.IsMatch(id.Trim());
 
-        private readonly HttpClient _httpClient = apiService.Client;
+        private readonly HttpClient _httpClient;
+        private readonly IDialogService _dialogs;
+
+        public APIPackageDataProvider(IApiService apiService, IDialogService? dialogService = null)
+        {
+            _httpClient = apiService.Client;
+            _dialogs = dialogService ?? NullDialogService.Instance;
+        }
 
         public async Task<IEnumerable<MissingPackages>> FindMissingPackages(List<string> barcodesNotInPackages, CancellationToken cancellationToken = default)
         {
@@ -41,12 +49,12 @@ namespace PrintAndScan4Ukraine.Data
             {
                 var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 Libmiroppb.Log($"Failed to get missing packages: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                MessageBox.Show($"Failed to get missing packages: {response.StatusCode} - {error}");
+                _dialogs.ShowError($"Failed to get missing packages: {response.StatusCode} - {error}");
                 return new List<MissingPackages>();
             }
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonConvert.DeserializeObject<List<MissingPackages>>(json) ?? new List<MissingPackages>();
+            return PackageMapper.ToModels(JsonConvert.DeserializeObject<List<MissingPackageDto>>(json));
         }
 
         public async Task<IEnumerable<Package>?> GetAllAsync(bool initialLoad, CancellationToken cancellationToken = default)
@@ -61,27 +69,18 @@ namespace PrintAndScan4Ukraine.Data
                 {
                     string error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Failed to get packages: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                    MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}1:\n{error}");
+                    _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}1:\n{error}");
                     return packages;
                 }
 
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var result = JsonConvert.DeserializeObject<List<Package>>(json);
-                if (result != null)
-                {
-                    packages = [.. result.Select(x =>
-                    {
-                        x.Recipient_Contents = !string.IsNullOrEmpty(x.Contents)
-                            ? JsonConvert.DeserializeObject<ObservableCollection<Contents>>(x.Contents)!
-                            : new ObservableCollection<Contents>();
-                        return x;
-                    })];
-                }
+                var result = JsonConvert.DeserializeObject<List<PackageDto>>(json);
+                packages = PackageMapper.ToModels(result);
             }
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, $"There is no connection to: {AppSettingsManager.ApiBaseUrl}");
-                MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}1:\n{ex.Message}");
+                _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}1:\n{ex.Message}");
             }
 
             return packages;
@@ -106,28 +105,8 @@ namespace PrintAndScan4Ukraine.Data
                 }
 
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var page = JsonConvert.DeserializeObject<PackageSyncPage>(json) ?? new PackageSyncPage();
-
-                foreach (var pkg in page.Packages)
-                {
-                    if (!string.IsNullOrWhiteSpace(pkg.Contents))
-                    {
-                        try
-                        {
-                            pkg.Recipient_Contents = JsonConvert.DeserializeObject<ObservableCollection<Contents>>(pkg.Contents) ?? new ObservableCollection<Contents>();
-                        }
-                        catch
-                        {
-                            pkg.Recipient_Contents = new ObservableCollection<Contents>();
-                        }
-                    }
-                    else
-                    {
-                        pkg.Recipient_Contents = new ObservableCollection<Contents>();
-                    }
-                }
-
-                return page;
+                var page = JsonConvert.DeserializeObject<PackageSyncPageDto>(json) ?? new PackageSyncPageDto();
+                return PackageMapper.ToModel(page);
             }
             catch (Exception ex)
             {
@@ -142,19 +121,6 @@ namespace PrintAndScan4Ukraine.Data
 
             foreach (var package in changed)
             {
-                if (package.Recipient_Contents == null)
-                {
-                    if (!string.IsNullOrWhiteSpace(package.Contents))
-                    {
-                        try { package.Recipient_Contents = JsonConvert.DeserializeObject<ObservableCollection<Contents>>(package.Contents) ?? new ObservableCollection<Contents>(); }
-                        catch { package.Recipient_Contents = new ObservableCollection<Contents>(); }
-                    }
-                    else
-                    {
-                        package.Recipient_Contents = new ObservableCollection<Contents>();
-                    }
-                }
-
                 if (package.Removed)
                 {
                     var existing = packages.FirstOrDefault(x => x.Id == package.Id || x.PackageId == package.PackageId);
@@ -213,19 +179,19 @@ namespace PrintAndScan4Ukraine.Data
                 if (response.IsSuccessStatusCode)
                 {
                     string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    statuses = JsonConvert.DeserializeObject<List<Package_Status>>(json);
+                    statuses = PackageMapper.ToModels(JsonConvert.DeserializeObject<List<PackageStatusDto>>(json));
                 }
                 else
                 {
                     string error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Server returned error: {error}");
-                    MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                    _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
                 }
             }
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception in GetAllStatuses");
-                MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}2:\n{ex.Message}");
+                _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}2:\n{ex.Message}");
             }
 
             return statuses;
@@ -248,38 +214,19 @@ namespace PrintAndScan4Ukraine.Data
                 {
                     var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Failed to get packages by name: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                    MessageBox.Show($"API call failed: {response.StatusCode} - {error}");
+                    _dialogs.ShowError($"API call failed: {response.StatusCode} - {error}");
                     return [];
                 }
 
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var packages = JsonConvert.DeserializeObject<List<Package>>(json) ?? [];
-
-                foreach (var pkg in packages)
-                {
-                    if (!string.IsNullOrWhiteSpace(pkg.Contents))
-                    {
-                        try
-                        {
-                            pkg.Recipient_Contents = JsonConvert.DeserializeObject<ObservableCollection<Contents>>(pkg.Contents) ?? [];
-                        }
-                        catch
-                        {
-                            pkg.Recipient_Contents = [];
-                        }
-                    }
-                    else
-                    {
-                        pkg.Recipient_Contents = [];
-                    }
-                }
+                var packages = PackageMapper.ToModels(JsonConvert.DeserializeObject<List<PackageDto>>(json));
 
                 return packages;
             }
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception in GetByNameAsync");
-                MessageBox.Show($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "Error occured")}3:\n{ex.Message}");
+                _dialogs.ShowError($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "Error occured")}3:\n{ex.Message}");
                 return [];
             }
         }
@@ -298,33 +245,12 @@ namespace PrintAndScan4Ukraine.Data
             {
                 var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 Libmiroppb.Log($"Failed to get package: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                MessageBox.Show($"Failed to get package: {response.StatusCode} - {error}");
+                _dialogs.ShowError($"Failed to get package: {response.StatusCode} - {error}");
                 return [];
             }
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var packages = JsonConvert.DeserializeObject<List<Package>>(json) ?? new();
-
-            foreach (var pkg in packages)
-            {
-                if (!string.IsNullOrWhiteSpace(pkg.Contents))
-                {
-                    try
-                    {
-                        pkg.Recipient_Contents = JsonConvert.DeserializeObject<ObservableCollection<Contents>>(pkg.Contents) ?? new ObservableCollection<Contents>();
-                    }
-                    catch
-                    {
-                        pkg.Recipient_Contents = new ObservableCollection<Contents>();
-                    }
-                }
-                else
-                {
-                    pkg.Recipient_Contents = new ObservableCollection<Contents>();
-                }
-            }
-
-            return packages;
+            return PackageMapper.ToModels(JsonConvert.DeserializeObject<List<PackageDto>>(json));
         }
 
         public async Task<IEnumerable<Package>> GetPackagesAsync(List<string> package_ids, bool useArchive = false, CancellationToken cancellationToken = default)
@@ -344,34 +270,12 @@ namespace PrintAndScan4Ukraine.Data
             {
                 var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 Libmiroppb.Log($"Failed to get packages batch: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                MessageBox.Show($"Failed to get packages: {response.StatusCode} - {error}");
+                _dialogs.ShowError($"Failed to get packages: {response.StatusCode} - {error}");
                 return [];
             }
 
             var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var packages = JsonConvert.DeserializeObject<List<Package>>(responseContent);
-            if (packages == null)
-                return [];
-
-            foreach (var pkg in packages)
-            {
-                if (!string.IsNullOrWhiteSpace(pkg.Contents))
-                {
-                    try
-                    {
-                        pkg.Recipient_Contents = JsonConvert.DeserializeObject<ObservableCollection<Contents>>(pkg.Contents) ?? new ObservableCollection<Contents>();
-                    }
-                    catch
-                    {
-                        pkg.Recipient_Contents = new ObservableCollection<Contents>();
-                    }
-                }
-                else
-                {
-                    pkg.Recipient_Contents = new ObservableCollection<Contents>();
-                }
-            }
-            return packages;
+            return PackageMapper.ToModels(JsonConvert.DeserializeObject<List<PackageDto>>(responseContent));
         }
 
         public async Task<IEnumerable<Package>?> GetPackagesByDateAndLastStatusAsync(DateTime start_date, DateTime end_date, int status_code, CancellationToken cancellationToken = default)
@@ -393,32 +297,7 @@ namespace PrintAndScan4Ukraine.Data
             }
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var packages = JsonConvert.DeserializeObject<List<Package>>(json) ?? [];
-
-            // The report endpoint returns the raw contents column. Hydrate the
-            // collection the export mapper reads, otherwise exported reports
-            // silently lose their contents.
-            foreach (var pkg in packages)
-                pkg.Recipient_Contents = ParseContents(pkg.Contents);
-
-            return packages;
-        }
-
-        private static ObservableCollection<Contents> ParseContents(string? contents)
-        {
-            if (string.IsNullOrWhiteSpace(contents))
-                return new ObservableCollection<Contents>();
-
-            try
-            {
-                return JsonConvert.DeserializeObject<ObservableCollection<Contents>>(contents)
-                    ?? new ObservableCollection<Contents>();
-            }
-            catch (Exception ex)
-            {
-                Libmiroppb.Log(ex, "Failed to parse package contents");
-                return new ObservableCollection<Contents>();
-            }
+            return PackageMapper.ToModels(JsonConvert.DeserializeObject<List<PackageDto>>(json));
         }
 
         public async Task<DateTime> GetServerDate(CancellationToken cancellationToken = default)
@@ -431,7 +310,7 @@ namespace PrintAndScan4Ukraine.Data
                 {
                     var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Failed to get server date: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                    MessageBox.Show($"Failed to get server date: {response.StatusCode} - {error}");
+                    _dialogs.ShowError($"Failed to get server date: {response.StatusCode} - {error}");
                     return DateTime.Now;
                 }
 
@@ -496,19 +375,19 @@ namespace PrintAndScan4Ukraine.Data
                 if (response.IsSuccessStatusCode)
                 {
                     string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    statuses = JsonConvert.DeserializeObject<List<Package_Status>>(json);
+                    statuses = PackageMapper.ToModels(JsonConvert.DeserializeObject<List<PackageStatusDto>>(json));
                 }
                 else
                 {
                     string error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Server returned error: {error}");
-                    MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                    _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
                 }
             }
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception in GetStatusByPackage");
-                MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
             }
             return statuses;
         }
@@ -525,8 +404,7 @@ namespace PrintAndScan4Ukraine.Data
             }
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var users = JsonConvert.DeserializeObject<List<Users>>(json) ?? [];
-            return users;
+            return PackageMapper.ToModels(JsonConvert.DeserializeObject<List<UserDto>>(json));
         }
 
         public async Task<bool> InsertRecord(Package package, CancellationToken cancellationToken = default)
@@ -546,7 +424,7 @@ namespace PrintAndScan4Ukraine.Data
                     recipient_phone = package.Recipient_Phone,
                     weight = package.Weight,
                     value = package.Value,
-                    contents = package.Contents,
+                    contents = PackageMapper.SerializeContents(package.Recipient_Contents),
                     delivery = package.Delivery,
                     removed = false
                 };
@@ -665,7 +543,7 @@ namespace PrintAndScan4Ukraine.Data
             nameof(Package.Recipient_Phone),
             nameof(Package.Weight),
             nameof(Package.Value),
-            nameof(Package.Contents),
+            nameof(Package.Recipient_Contents),
             nameof(Package.Delivery)
         ];
 
@@ -673,11 +551,17 @@ namespace PrintAndScan4Ukraine.Data
         {
             if (FromPrevious == null) return;
 
-            bool contentsChanged = false;
             foreach (Variance v in Variances)
             {
                 if (string.IsNullOrEmpty(v.Prop) || !PersistedPackageProperties.Contains(v.Prop))
                     continue;
+
+                if (v.Prop == nameof(Package.Recipient_Contents))
+                {
+                    if (v.ValB is ObservableCollection<Contents> contents)
+                        FromPrevious.Recipient_Contents = new ObservableCollection<Contents>(contents);
+                    continue;
+                }
 
                 PropertyInfo? pi = FromPrevious.GetType().GetProperty(v.Prop);
                 if (pi == null) continue;
@@ -688,22 +572,6 @@ namespace PrintAndScan4Ukraine.Data
                 if (!object.Equals(current, newVal))
                 {
                     pi.SetValue(FromPrevious, newVal, null);
-                    if (v.Prop == nameof(Package.Contents))
-                        contentsChanged = true;
-                }
-            }
-
-            if (contentsChanged)
-            {
-                try
-                {
-                    FromPrevious.Recipient_Contents = string.IsNullOrWhiteSpace(FromPrevious.Contents)
-                        ? new ObservableCollection<Contents>()
-                        : JsonConvert.DeserializeObject<ObservableCollection<Contents>>(FromPrevious.Contents) ?? new ObservableCollection<Contents>();
-                }
-                catch (Exception ex)
-                {
-                    Libmiroppb.Log(ex, "Failed to parse package contents during refresh");
                 }
             }
         }
@@ -715,6 +583,12 @@ namespace PrintAndScan4Ukraine.Data
             List<Variance> rt = p.Compare(n)
                 .Where(v => v.Prop != null && PersistedPackageProperties.Contains(v.Prop))
                 .ToList();
+
+            // The contents collection is a different instance on every mapping;
+            // treat equal JSON as unchanged so refreshes do not rebuild it.
+            rt.RemoveAll(v => v.Prop == nameof(Package.Recipient_Contents) &&
+                PackageMapper.SerializeContents(v.ValA as IEnumerable<Contents>) ==
+                PackageMapper.SerializeContents(v.ValB as IEnumerable<Contents>));
 
             return (rt.Count == 0, rt);
         }
@@ -738,7 +612,7 @@ namespace PrintAndScan4Ukraine.Data
                     if (p.PackageIDModified && string.IsNullOrWhiteSpace(p.NewPackageId))
                     {
                         Libmiroppb.Log($"Attempt to change Package ID {p.PackageId} to an empty string");
-                        MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.PackageIdEmpty", "Package ID is empty. Not saving.")}");
+                        _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.PackageIdEmpty", "Package ID is empty. Not saving.")}");
                         return false;
                     }
 
@@ -749,10 +623,9 @@ namespace PrintAndScan4Ukraine.Data
 
                         if (!IsValidPackageId(newPackageIdLocal))
                         {
-                            forceSave = MessageBox.Show(
+                            forceSave = _dialogs.Confirm(
                                 string.Format(Loc.Tr("PAS4U.MainWindow.NewWrongPackageIDFormat", "New Package ID isn't in the correct format:\n\nScanned: {0}\n\nAppropriate: CV#########US\n\n Force save?"), newPackageIdLocal),
-                                "Incorrect format", MessageBoxButton.YesNo, MessageBoxImage.Warning
-                            ) == MessageBoxResult.Yes;
+                                "Incorrect format", DialogIcon.Warning);
                         }
 
                         if (!forceSave) return false;
@@ -787,7 +660,7 @@ namespace PrintAndScan4Ukraine.Data
                 {
                     var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Failed to update records: {response.StatusCode} - {error}");
-                    MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                    _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
                     return false;
                 }
 
@@ -796,7 +669,7 @@ namespace PrintAndScan4Ukraine.Data
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception in UpdateRecordsAsync");
-                MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
                 return false;
             }
         }
@@ -818,7 +691,7 @@ namespace PrintAndScan4Ukraine.Data
                 {
                     var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     Libmiroppb.Log($"Failed to upload export: {response.StatusCode} - {error}");
-                    MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                    _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
                     return -1;
                 }
 
@@ -833,7 +706,7 @@ namespace PrintAndScan4Ukraine.Data
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Error in UploadExportedFileAsync");
-                MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
                 return -1;
             }
         }
@@ -882,12 +755,12 @@ namespace PrintAndScan4Ukraine.Data
             {
                 var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 Libmiroppb.Log($"Failed to find repeating recipients: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                MessageBox.Show($"Failed to find repeating recipients: {response.StatusCode} - {error}");
+                _dialogs.ShowError($"Failed to find repeating recipients: {response.StatusCode} - {error}");
                 return [];
             }
 
             var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonConvert.DeserializeObject<List<Package>>(responseContent) ?? [];
+            return PackageMapper.ToModels(JsonConvert.DeserializeObject<List<PackageDto>>(responseContent));
         }
 
         public async Task<IEnumerable<Export>> FindRecentExports(CancellationToken cancellationToken = default)
@@ -898,12 +771,12 @@ namespace PrintAndScan4Ukraine.Data
             {
                 var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 Libmiroppb.Log($"Failed to get recent exports: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                MessageBox.Show($"Failed to get recent exports: {response.StatusCode} - {error}");
+                _dialogs.ShowError($"Failed to get recent exports: {response.StatusCode} - {error}");
                 return [];
             }
 
             var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonConvert.DeserializeObject<List<Export>>(responseContent) ?? [];
+            return PackageMapper.ToModels(JsonConvert.DeserializeObject<List<ExportDto>>(responseContent));
         }
 
         public async Task<Export> DownloadExportAsync(int id, CancellationToken cancellationToken = default)
@@ -914,12 +787,12 @@ namespace PrintAndScan4Ukraine.Data
             {
                 var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 Libmiroppb.Log($"Failed to download export: {response.StatusCode} - {error}", Libmiroppb.LogType.Error);
-                MessageBox.Show($"Failed to download export: {response.StatusCode} - {error}");
+                _dialogs.ShowError($"Failed to download export: {response.StatusCode} - {error}");
                 return new Export();
             }
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonConvert.DeserializeObject<Export>(json) ?? new Export();
+            return PackageMapper.ToModel(JsonConvert.DeserializeObject<ExportDto>(json) ?? new ExportDto());
         }
 
         public static string StatusToText(int status)

@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-    public partial class PrintViewModel : INotifyPropertyChanged, INotifyDataErrorInfo
+    public partial class PrintViewModel : INotifyDataErrorInfo
     {
         private readonly Dictionary<string, List<string>> _errors = new();
 
@@ -19,9 +19,6 @@ namespace PrintAndScan4Ukraine.ViewModel
 
         public bool HasErrors => _errors.Any();
         public event EventHandler<DataErrorsChangedEventArgs>? ErrorsChanged;
-
-        protected void OnPropertyChanged([CallerMemberName] string? prop = null) =>
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop));
 
         private void AddError(string propertyName, string error)
         {

@@ -3,7 +3,7 @@ using System.ComponentModel;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-    public partial class PackagesViewModel : INotifyPropertyChanged
+    public partial class PackagesViewModel
     {
         public bool AccessToSeePackages => CurrentUser.Access.HasFlag(Access.SeePackages);
         public bool AccessToSeeSender => CurrentUser.Access.HasFlag(Access.SeeSender);

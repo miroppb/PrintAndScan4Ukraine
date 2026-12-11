@@ -51,5 +51,18 @@ namespace PrintAndScan4UkraineTests.Model
 
             Assert.IsTrue(package.Modified);
         }
+
+        [TestMethod]
+        public void Contents_IsAProjectionOfRecipientContents()
+        {
+            var package = new Package();
+
+            Assert.AreEqual("[]", package.Contents);
+
+            package.Recipient_Contents.Add(new Contents { Name = "Shoes", Amount = 2 });
+
+            StringAssert.Contains(package.Contents, "Shoes");
+            StringAssert.Contains(package.Contents, "2");
+        }
     }
 }

@@ -4,7 +4,7 @@
   <Metadata productVersion="1.6.1" projectFileVersion="2.0"/>
   <ProductInformation>
     <Name>Print And Scan 4 Ukraine</Name>
-    <Version>1.8.2.1</Version>
+    <Version>1.8.2.5</Version>
     <CompanyName>Miro Shtyba</CompanyName>
     <WebURI/>
   </ProductInformation>
@@ -82,7 +82,7 @@
     <Program executableFilePath="" isLaunchEnabled="false" isTerminationEnabled="false"/>
   </VisualUpdateConfiguration>
   <BuildConfiguration>
-    <SetupFilePath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.1.exe</SetupFilePath>
+    <SetupFilePath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.5.exe</SetupFilePath>
     <SetupIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</SetupIconPath>
     <UninstallerIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</UninstallerIconPath>
     <Compression method="0" level="2"/>

@@ -22,20 +22,15 @@ namespace PrintAndScan4Ukraine
 	public partial class ScanWindow : Window
 	{
 		private readonly PackagesViewModel _viewModel;
-		
-		public ScanWindow()
-		{
-			// Load any previously chosen language before the UI is created.
-			var lang = AppSettingsManager.GetLanguage();
-			if (!string.IsNullOrWhiteSpace(lang))
-				CodingSeb.Localization.Loc.Instance.CurrentLanguage = lang;
-			else
-				AppSettingsManager.SetLanguage(CodingSeb.Localization.Loc.Instance.CurrentLanguage ?? "en");
+		private readonly ISessionManager _sessionManager;
 
+		public ScanWindow(PackagesViewModel viewModel, ISessionManager sessionManager)
+		{
 			InitializeComponent();
 
 			Libmiroppb.Log($"Welcome to Print And (Scan) 4 Ukraine. v{Assembly.GetEntryAssembly()!.GetName().Version}");
-			_viewModel = new PackagesViewModel(new APIPackageDataProvider(ApiService.Create()), MainViewModel.GetUser());
+			_viewModel = viewModel;
+			_sessionManager = sessionManager;
 			DataContext = _viewModel;
 			Loaded += ScanWindow_Loaded;
 			_viewModel.ScrollListBox += ViewModel_ScrollListBox;
@@ -122,6 +117,7 @@ namespace PrintAndScan4Ukraine
             _closeHandled = true;
 
             StopTimers();
+            _viewModel.CancelLifetime();
             PreviewKeyDown -= ScanWindow_PreviewKeyDown;
             AutoUpdater.ApplicationExitEvent -= AutoUpdater_ApplicationExitEvent;
             SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged;
@@ -158,7 +154,7 @@ namespace PrintAndScan4Ukraine
             {
                 _viewModel.IsOnline = InternetAvailability.IsInternetAvailable();
                 // Refresh the short-lived token before the user's next action.
-                await SessionManager.Instance.GetValidTokenAsync();
+                await _sessionManager.GetValidTokenAsync();
                 await _viewModel.ReloadPackagesAndUpdateIfChanged();
                 Libmiroppb.Log("Resumed: connection and session refreshed");
             }
@@ -220,7 +216,10 @@ namespace PrintAndScan4Ukraine
                     }
                 }
 			}
-			catch { }
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception in ScanWindow_PreviewKeyDown");
+			}
 		}
 
 		DispatcherTimer SavingOftenTimer = new();
@@ -246,9 +245,16 @@ namespace PrintAndScan4Ukraine
 
 		private async void AutoUpdater_ApplicationExitEvent()
 		{
-			Libmiroppb.Log("Update starting");
-			await Task.Delay(1000); //delay to allow log to write before app closes, otherwise log may not show update starting
-            Environment.Exit(0); //Application.Current.Shutdown wasn't working for a customer
+			try
+			{
+				Libmiroppb.Log("Update starting");
+				await Task.Delay(1000); //delay to allow log to write before app closes, otherwise log may not show update starting
+				Environment.Exit(0); //Application.Current.Shutdown wasn't working for a customer
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception while exiting for an update");
+			}
 		}
 
 		private void SetupSavingOften()

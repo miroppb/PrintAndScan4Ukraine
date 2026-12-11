@@ -70,6 +70,8 @@
                     <MenuItem x:Name="MnuVerifyPackages" Header="{Tr 'PAS4U.MainMenu.ToolsMenu.VerifyPackages', DefaultText='Verify Packages'}" Command="{Binding ShowVerifyPackagesCommand}"
                               Visibility="{Binding AccessToShip, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     <MenuItem x:Name="MnuCheckUpdate" Header="{Tr 'PAS4U.MainMenu.ToolsMenu.Update', DefaultText='_Update'}" Command="{Binding ShowCheckUpdateCommand}" />
+                    <MenuItem x:Name="MnuRedownloadUpdate" Header="{Tr 'PAS4U.MainMenu.ToolsMenu.RedownloadUpdate', DefaultText='Redownload Current Update'}" Command="{Binding RedownloadUpdateCommand}"
+                              Visibility="{Binding ShowRedownloadUpdate, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </MenuItem>
                 <MenuItem Header="{Tr 'PAS4U.MainMenu.Language', DefaultText='_Language'}">
                     <MenuItem x:Name="MnuEnglish" Header="{Tr 'LanguageName', DefaultText='_English', LanguageId='en'}" Click="MnuEnglish_Click" />

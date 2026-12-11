@@ -1,6 +1,9 @@
 using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.Model;
+using PrintAndScan4Ukraine.Services;
 using PrintAndScan4Ukraine.ViewModel;
+using System.Collections.ObjectModel;
+using System.Linq;
 
 namespace PrintAndScan4UkraineTests.ViewModel
 {
@@ -40,6 +43,52 @@ namespace PrintAndScan4UkraineTests.ViewModel
 
             Assert.AreEqual("✔", result[0].Delivery);
             Assert.AreEqual(string.Empty, result[1].Delivery);
+        }
+
+        [TestMethod]
+        public void FilteredShipments_FiltersByEveryField()
+        {
+            var vm = new SearchViewModel(
+                new Moq.Mock<IPackageDataProvider>().Object,
+                NullDialogService.Instance,
+                new Moq.Mock<IWindowService>().Object)
+            {
+                PreviousShipments = new ObservableCollection<Package_less>
+                {
+                    new() { PackageId = "cv1", Recipient_Name = "Alice", Recipient_Address = "Kyiv" },
+                    new() { PackageId = "cv2", Recipient_Name = "Bob", Recipient_Address = "Lviv" }
+                }
+            };
+
+            vm.SearchText = "alice";
+            Assert.AreEqual(1, vm.FilteredShipments.Cast<object>().Count());
+
+            vm.SearchText = "lviv";
+            Assert.AreEqual(1, vm.FilteredShipments.Cast<object>().Count());
+
+            vm.SearchText = "cv";
+            Assert.AreEqual(2, vm.FilteredShipments.Cast<object>().Count());
+
+            vm.SearchText = "";
+            Assert.AreEqual(2, vm.FilteredShipments.Cast<object>().Count());
+        }
+
+        [TestMethod]
+        public void HistoryFilter_MatchesSenderAndCountsVisibleRows()
+        {
+            var vm = new HistoryViewModel
+            {
+                PreviousShipments = new ObservableCollection<Package>
+                {
+                    new() { PackageId = "cv1", Sender_Name = "Alice" },
+                    new() { PackageId = "cv2", Sender_Name = "Bob" }
+                }
+            };
+
+            vm.SearchText = "bob";
+
+            Assert.AreEqual(1, vm.VisibleCount);
+            StringAssert.Contains(vm.ResultsSummary, "1 of 2");
         }
     }
 }

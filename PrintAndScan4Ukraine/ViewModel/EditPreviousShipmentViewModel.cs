@@ -3,37 +3,31 @@ using PrintAndScan4Ukraine.Command;
 using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.Helpers;
 using PrintAndScan4Ukraine.Model;
+using PrintAndScan4Ukraine.Services;
 using System;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
-using System.Windows;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-    public class EditPreviousShipmentViewModel : ClosableViewModel, INotifyPropertyChanged
+    public class EditPreviousShipmentViewModel : ClosableViewModel
     {
-        public event PropertyChangedEventHandler? PropertyChanged;
-        protected virtual void RaisePropertyChanged([CallerMemberName] string? propertyName = null)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        }
-
         private readonly PackagesViewModel MainViewModel;
         private readonly IPackageDataProvider _packageDataProvider;
+        private readonly IDialogService _dialogs;
 
-        public DelegateCommand LoadShipmentCommand { get; }
+        public AsyncDelegateCommand LoadShipmentCommand { get; }
         public DelegateCommand CancelCommand { get; }
 
 
-        public EditPreviousShipmentViewModel(PackagesViewModel packagesViewModel, IPackageDataProvider packageDataProvider)
+        public EditPreviousShipmentViewModel(PackagesViewModel packagesViewModel, IPackageDataProvider packageDataProvider, IDialogService dialogs)
         {
             Libmiroppb.Log("Opened Edit Previous Shipment window");
             MainViewModel = packagesViewModel;
             _packageDataProvider = packageDataProvider;
-            LoadShipmentCommand = new DelegateCommand(_ => _ = LoadShipmentSafeAsync(), () => SelectedExport != null);
+            _dialogs = dialogs;
+            LoadShipmentCommand = new AsyncDelegateCommand(LoadShipmentSafeAsync, () => SelectedExport != null);
             CancelCommand = new DelegateCommand(Cancel, () => true);
 
             _ = LoadExportsSafeAsync();
@@ -46,7 +40,7 @@ namespace PrintAndScan4Ukraine.ViewModel
         {
             try
             {
-                var files = await _packageDataProvider.FindRecentExports().ConfigureAwait(true);
+                var files = await _packageDataProvider.FindRecentExports(LifetimeToken).ConfigureAwait(true);
 
                 Exports.Clear();
                 foreach (var f in files)
@@ -64,10 +58,14 @@ namespace PrintAndScan4Ukraine.ViewModel
             {
                 await LoadShipment().ConfigureAwait(true);
             }
+            catch (OperationCanceledException)
+            {
+                // The window is closing.
+            }
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception loading a previous shipment");
-                MessageBox.Show("The previous shipment could not be loaded. Please try again.");
+                _dialogs.ShowError("The previous shipment could not be loaded. Please try again.");
             }
         }
 
@@ -78,8 +76,8 @@ namespace PrintAndScan4Ukraine.ViewModel
 
         private async Task LoadShipment()
         {
-            if (MessageBox.Show("You're about to load a previous shipment. This will clear the current list of packages and replace it with the packages from the selected export. Make sure you have saved any unsaved work before proceeding.",
-                "Confirm Load Previous Shipment", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+            if (!_dialogs.AskOkCancel("You're about to load a previous shipment. This will clear the current list of packages and replace it with the packages from the selected export. Make sure you have saved any unsaved work before proceeding.",
+                "Confirm Load Previous Shipment"))
                 return;
 
             if (SelectedExport == null || PreviewPackageIds.Count == 0)
@@ -89,11 +87,11 @@ namespace PrintAndScan4Ukraine.ViewModel
 
             // Fetch before touching the current list so a failed request does not
             // leave the user with an empty package list.
-            var updatedPackages = await _packageDataProvider.GetPackagesAsync([.. PreviewPackageIds]).ConfigureAwait(true);
+            var updatedPackages = await _packageDataProvider.GetPackagesAsync([.. PreviewPackageIds], cancellationToken: LifetimeToken).ConfigureAwait(true);
             var fetched = updatedPackages?.ToList() ?? [];
             if (fetched.Count == 0)
             {
-                MessageBox.Show("No packages were found for this shipment.");
+                _dialogs.ShowMessage("No packages were found for this shipment.");
                 return;
             }
 
@@ -128,10 +126,14 @@ namespace PrintAndScan4Ukraine.ViewModel
             {
                 await OnSelectedExportChanged().ConfigureAwait(true);
             }
+            catch (OperationCanceledException)
+            {
+                // The window is closing.
+            }
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception previewing the selected export");
-                MessageBox.Show("The selected export could not be previewed.");
+                _dialogs.ShowError("The selected export could not be previewed.");
             }
         }
 
@@ -143,7 +145,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 
             LoadShipmentCommand.RaiseCanExecuteChanged();
 
-            var fullExport = await _packageDataProvider.DownloadExportAsync(export.Id).ConfigureAwait(true);
+            var fullExport = await _packageDataProvider.DownloadExportAsync(export.Id, LifetimeToken).ConfigureAwait(true);
             var ids = await ReadAndExtractExport.ExtractPackageIdsFromExportAsync(fullExport).ConfigureAwait(true);
 
             // The selection may have changed while the export was downloading.

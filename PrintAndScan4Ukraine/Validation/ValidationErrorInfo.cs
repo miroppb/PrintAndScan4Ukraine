@@ -1,13 +1,9 @@
 ﻿using CodingSeb.Localization;
-using miroppb;
-using PrintAndScan4Ukraine.Data;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace PrintAndScan4Ukraine.Model
 {
@@ -24,74 +20,34 @@ namespace PrintAndScan4Ukraine.Model
         public IEnumerable GetErrors(string? propertyName)
             => _errors.TryGetValue(propertyName!, out var errors) ? errors : Enumerable.Empty<string>();
 
-        private void AddError(string propertyName, string error)
+        /// <summary>
+        /// Adds a validation error for a property. Used by view models and
+        /// validators so <see cref="Package"/> itself stays free of network
+        /// access and UI concerns.
+        /// </summary>
+        public void SetError(string propertyName, string error)
         {
-            if (!_errors.ContainsKey(propertyName))
-                _errors[propertyName] = new List<string>();
-            if (!_errors[propertyName].Contains(error))
+            if (!_errors.TryGetValue(propertyName, out var list))
             {
-                _errors[propertyName].Add(error);
-                ErrorsChanged?.Invoke(this, new DataErrorsChangedEventArgs(propertyName));
+                list = new List<string>();
+                _errors[propertyName] = list;
             }
+
+            if (list.Contains(error))
+                return;
+
+            list.Add(error);
+            ErrorsChanged?.Invoke(this, new DataErrorsChangedEventArgs(propertyName));
         }
 
-        private void ClearErrors(string propertyName)
+        /// <summary>Clears all validation errors for a property.</summary>
+        public void ClearError(string propertyName)
         {
             if (_errors.Remove(propertyName))
                 ErrorsChanged?.Invoke(this, new DataErrorsChangedEventArgs(propertyName));
         }
 
-        private static readonly Lazy<IPackageDataProvider> ValidationProvider =
-            new(() => new APIPackageDataProvider(ApiService.Create()));
-
-        private CancellationTokenSource? _idValidationCts;
-
-        private async Task ValidateNewPackageIdAsync()
-        {
-            // Debounce: NewPackageId is raised on every keystroke. Cancel any
-            // in-flight check so only the final value produces an error.
-            _idValidationCts?.Cancel();
-            var cts = new CancellationTokenSource();
-            _idValidationCts = cts;
-
-            try
-            {
-                await Task.Delay(300, cts.Token).ConfigureAwait(true);
-
-                ClearErrors(nameof(NewPackageId));
-
-                string id = (NewPackageId ?? string.Empty).Trim().ToLowerInvariant();
-                if (string.IsNullOrWhiteSpace(id))
-                {
-                    AddError(nameof(NewPackageId), "Package ID cannot be empty.");
-                    return;
-                }
-
-                if (string.Equals(id, OriginalPackageId.Trim().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))
-                    return;
-
-                if (!APIPackageDataProvider.IsValidPackageId(id))
-                {
-                    AddError(nameof(NewPackageId), Loc.Tr("PAS4U.MainWindow.WrongPackageIdFormat", "Package ID must look like CV123456789US."));
-                    return;
-                }
-
-                bool exists = await ValidationProvider.Value.VerifyIfExists(id, cts.Token).ConfigureAwait(true);
-                if (cts.IsCancellationRequested)
-                    return;
-
-                if (exists)
-                    AddError(nameof(NewPackageId), "ID already exists.");
-            }
-            catch (OperationCanceledException)
-            {
-                // A newer keystroke superseded this validation.
-            }
-            catch (Exception ex)
-            {
-                Libmiroppb.Log(ex, "Exception validating new package ID");
-            }
-        }
+        private void ClearErrors(string propertyName) => ClearError(propertyName);
 
         private void ValidatePhone(string property, string? value)
         {
@@ -99,7 +55,7 @@ namespace PrintAndScan4Ukraine.Model
 
             if (!string.IsNullOrEmpty(value) && value.Length > 15)
             {
-                AddError(property, Loc.Tr("PAS4U.MainWindow.PhoneNumberLessThan15Digits", "Phone number has to be less than 15 digits"));
+                SetError(property, Loc.Tr("PAS4U.MainWindow.PhoneNumberLessThan15Digits", "Phone number has to be less than 15 digits"));
             }
 
             ErrorsChanged?.Invoke(this, new DataErrorsChangedEventArgs(property));

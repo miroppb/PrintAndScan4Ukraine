@@ -1,4 +1,5 @@
 ﻿using PrintAndScan4Ukraine.Model;
+using PrintAndScan4Ukraine.Services;
 using System.Collections.ObjectModel;
 using System.Net;
 using System.Net.Http;
@@ -275,6 +276,33 @@ namespace PrintAndScan4Ukraine.Data.Tests
             Assert.IsTrue(selected.Removed);
         }
 
+        private static PrintAndScan4Ukraine.ViewModel.PackagesViewModel CreateViewModel(
+            IPackageDataProvider provider,
+            StartupOptions? startupOptions = null)
+        {
+            var userContext = new UserContext();
+            userContext.Set(new Users());
+            return new PrintAndScan4Ukraine.ViewModel.PackagesViewModel(
+                provider,
+                userContext,
+                NullDialogService.Instance,
+                new Moq.Mock<IWindowService>().Object,
+                SystemClock.Instance,
+                new Moq.Mock<IFileService>().Object,
+                new Moq.Mock<IUpdateService>().Object,
+                startupOptions ?? StartupOptions.Default,
+                new Moq.Mock<IPackageIdValidator>().Object);
+        }
+
+        [TestMethod]
+        public void RedownloadMenu_IsOnlyShownWhenShiftWasHeld()
+        {
+            var (provider, _) = CreateProvider((_, _) => JsonResponse("{}"));
+
+            Assert.IsFalse(CreateViewModel(provider).ShowRedownloadUpdate);
+            Assert.IsTrue(CreateViewModel(provider, new StartupOptions { ShowSupportMenu = true }).ShowRedownloadUpdate);
+        }
+
         [TestMethod]
         public void RadioStatusChecked_UsesCommandParameter()
         {
@@ -282,7 +310,7 @@ namespace PrintAndScan4Ukraine.Data.Tests
                 request.RequestUri?.AbsolutePath == "/server-date"
                     ? JsonResponse($"{{\"server_time_utc\":\"{DateTimeOffset.UtcNow:o}\"}}")
                     : JsonResponse("{}"));
-            var vm = new PrintAndScan4Ukraine.ViewModel.PackagesViewModel(provider, new PrintAndScan4Ukraine.Model.Users());
+            var vm = CreateViewModel(provider);
 
             vm.ExecuteRadioStatusChecked("Scanned");
             Assert.AreEqual(1, vm.ReportLastStatus);

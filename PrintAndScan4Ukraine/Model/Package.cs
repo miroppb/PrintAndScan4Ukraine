@@ -164,7 +164,14 @@ namespace PrintAndScan4Ukraine.Model
                 RaisePropertyChanged();
             }
         }
-        public string? Contents { get; set; } = string.Empty;
+        /// <summary>
+        /// Serialized form of <see cref="Recipient_Contents"/>, kept for the
+        /// API payloads and for backwards compatibility. It is a projection:
+        /// edit the collection, not this string.
+        /// </summary>
+        [JsonIgnore]
+        public string Contents => JsonConvert.SerializeObject(Recipient_Contents);
+
         private ObservableCollection<Contents> _recipient_contents = new();
 
         public ObservableCollection<Contents> Recipient_Contents
@@ -256,8 +263,6 @@ namespace PrintAndScan4Ukraine.Model
                 if (IsPackageBeingEdited)
                     PackageIDModified = !string.Equals(value, PackageId, StringComparison.OrdinalIgnoreCase);
                 RaisePropertyChanged();
-                if (IsPackageBeingEdited)
-                    _ = ValidateNewPackageIdAsync();
             }
         }
 

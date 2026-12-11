@@ -1,4 +1,6 @@
+using miroppb;
 using PrintAndScan4Ukraine.ViewModel;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -32,6 +34,18 @@ namespace PrintAndScan4Ukraine
         }
 
         private async void VerifyScanWindow2_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            try
+            {
+                await VerifyScanWindow2_PreviewKeyDownAsync(e);
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception in VerifyScanWindow2_PreviewKeyDown");
+            }
+        }
+
+        private async Task VerifyScanWindow2_PreviewKeyDownAsync(KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
             {

@@ -1,3 +1,9 @@
+v. 1.8.2.5
+
+- Show the running version in the Print/Scan window title bar
+- Add Tools -> Redownload Current Update when the application is started with Shift held
+- Architecture hardening: dependency injection, dialog/file/update services, async commands, API DTO mapping, package-ID validation service, and cancellation support
+
 v. 1.8.2.1
 
 - Fix a crash when opening the Scan, Search, or Report windows caused by the loading animation using a working-directory-relative path (it is now embedded)

@@ -47,7 +47,5 @@ namespace PrintAndScan4Ukraine.Data
         {
             Client = CreateClient(new AuthHandler(sessionManager, CreateHandler()));
         }
-
-        public static ApiService Create() => new(SessionManager.Instance);
     }
 }

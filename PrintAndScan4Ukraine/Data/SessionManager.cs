@@ -1,6 +1,7 @@
 using CodingSeb.Localization;
 using miroppb;
 using Newtonsoft.Json.Linq;
+using PrintAndScan4Ukraine.Data.Dto;
 using PrintAndScan4Ukraine.Model;
 using System;
 using System.Globalization;
@@ -37,18 +38,6 @@ namespace PrintAndScan4Ukraine.Data
         private string? _token;
         private DateTimeOffset _expires = DateTimeOffset.MinValue;
         private bool _isLegacy;
-
-        public static SessionManager Instance { get; } = new(
-            new DeviceIdentityService(),
-            new HttpClient(new SocketsHttpHandler
-            {
-                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-                MaxConnectionsPerServer = 2
-            })
-            {
-                BaseAddress = new Uri(AppSettingsManager.ApiBaseUrl.TrimEnd('/') + "/"),
-                Timeout = TimeSpan.FromSeconds(30)
-            });
 
         public SessionManager(IDeviceIdentityService identity, HttpClient bootstrapClient)
         {
@@ -146,10 +135,11 @@ namespace PrintAndScan4Ukraine.Data
             }
 
             var data = JObject.Parse(body);
-            CurrentUser = data.ToObject<Users>() ?? new Users();
+            var user = data.ToObject<UserDto>() ?? new UserDto();
+            CurrentUser = PackageMapper.ToModel(user);
 
             // Old server: it ignored device_key and returned the long-lived key.
-            string? legacyKey = (string?)data["api_key"];
+            string? legacyKey = user.Api_key;
             if (!string.IsNullOrWhiteSpace(legacyKey))
             {
                 _isLegacy = true;

@@ -4,6 +4,7 @@ using PrintAndScan4Ukraine.Command;
 using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.Extensions;
 using PrintAndScan4Ukraine.Model;
+using PrintAndScan4Ukraine.Services;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -14,14 +15,23 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Input;
 using System.Windows.Data;
+using System.Windows.Input;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-	public partial class PackagesViewModel : ClosableViewModel, INotifyPropertyChanged
+	public partial class PackagesViewModel : ClosableViewModel
 	{
 		private readonly IPackageDataProvider _packageDataProvider;
+		private readonly IUserContext _userContext;
+		private readonly IDialogService _dialogs;
+		private readonly IWindowService _windows;
+		private readonly IClock _clock;
+		private readonly IFileService _fileService;
+		private readonly IUpdateService _updateService;
+		private readonly StartupOptions _startupOptions;
+		private readonly IPackageIdValidator _idValidator;
+		private CancellationTokenSource? _idValidationCts;
 		private readonly SemaphoreSlim _saveGate = new(1, 1);
 
 		private string? _lastSyncToken;
@@ -30,11 +40,6 @@ namespace PrintAndScan4Ukraine.ViewModel
 		public string BarCodeThatWasSet = string.Empty;
 
 		public event EventHandler? ScrollListBox = null;
-		public event PropertyChangedEventHandler? PropertyChanged;
-		protected virtual void RaisePropertyChanged([CallerMemberName] string? propertyName = null)
-		{
-			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-		}
 
 		public RangeObservableCollection<Package> Packages { get; } = new();
 
@@ -55,47 +60,141 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
-		public PackagesViewModel(IPackageDataProvider packageDataProvider, Users User)
+		public PackagesViewModel(
+			IPackageDataProvider packageDataProvider,
+			IUserContext userContext,
+			IDialogService dialogs,
+			IWindowService windows,
+			IClock clock,
+			IFileService fileService,
+			IUpdateService updateService,
+			StartupOptions startupOptions,
+			IPackageIdValidator idValidator)
 		{
 			_packageDataProvider = packageDataProvider;
-			CurrentUser = User;
-			SaveCommand = new DelegateCommand(ExecuteSave, () => CanSave);
-			ShowHistoryCommand = new DelegateCommand(ShowHistory, () => CanShowHistory);
-			SaveAllCommand = new DelegateCommand(SaveAll);
-			ShipCommand = new DelegateCommand(ShowShipWindow, () => CanShip);
-			AddNewCommand = new DelegateCommand(ShowAddNewWindow, () => CanAddNew);
+			_userContext = userContext;
+			_dialogs = dialogs;
+			_windows = windows;
+			_clock = clock;
+			_fileService = fileService;
+			_updateService = updateService;
+			_startupOptions = startupOptions;
+			_idValidator = idValidator;
+
+			SaveCommand = new AsyncDelegateCommand(ExecuteSaveAsync, () => CanSave, ex => OnCommandError(ex, nameof(SaveCommand)));
+			ShowHistoryCommand = new AsyncDelegateCommand(ShowHistoryAsync, () => CanShowHistory, ex => OnCommandError(ex, nameof(ShowHistoryCommand)));
+			SaveAllCommand = new AsyncDelegateCommand(SaveAllAsync, null, ex => OnCommandError(ex, nameof(SaveAllCommand)));
+			ShipCommand = new AsyncDelegateCommand(ShowShipWindowAsync, () => CanShip, ex => OnCommandError(ex, nameof(ShipCommand)));
+			AddNewCommand = new AsyncDelegateCommand(ShowAddNewWindowAsync, () => CanAddNew, ex => OnCommandError(ex, nameof(AddNewCommand)));
 			AddMultipleCommand = new DelegateCommand(ExecuteAddMultiple, () => CanAddNew);
-			ArriveCommand = new DelegateCommand(ShowArriveWindow, () => CanArrive);
-			DeliverCommand = new DelegateCommand(ShowDeliverWindow, () => CanDeliver);
+			ArriveCommand = new AsyncDelegateCommand(ShowArriveWindowAsync, () => CanArrive, ex => OnCommandError(ex, nameof(ArriveCommand)));
+			DeliverCommand = new AsyncDelegateCommand(ShowDeliverWindowAsync, () => CanDeliver, ex => OnCommandError(ex, nameof(DeliverCommand)));
 			ExportCommand = new DelegateCommand(ExecuteExport);
-			DoneCommand = new DelegateCommand(ExecuteDoneCommand);
-			GenerateReportCommand = new DelegateCommand(ExecuteGenerateReport);
+			DoneCommand = new AsyncDelegateCommand(ExecuteDoneAsync, null, ex => OnCommandError(ex, nameof(DoneCommand)));
+			GenerateReportCommand = new AsyncDelegateCommand(ExecuteGenerateReportAsync, null, ex => OnCommandError(ex, nameof(GenerateReportCommand)));
 			RadioDateChecked = new DelegateCommand(ExecuteRadioDateChecked);
 			RadioStatusChecked = new DelegateCommand(ExecuteRadioStatusChecked);
 			EditPackageIDCommand = new DelegateCommand(ExecuteEditPackageID, () => CanEditPackageID);
 			ShowSearchCommand = new DelegateCommand(ExecuteShowSearch, () => AccessToSeePackages && AccessToSeeSender);
 			ShowCheckUpdateCommand = new DelegateCommand(ExecuteCheckUpdate, () => IsOnline);
-            ShowFindRepeatingRecipientsCommand = new DelegateCommand(ExecuteShowFindRepeatingRecipients, () => AccessToSeePackages);
-            ClearSearchCommand = new DelegateCommand(ExecuteClearSearch);
-            ShowEditPreviousShipmentCommand = new DelegateCommand(ExecuteShowEditPreviousShipment, () => AccessToSeePackages & CanShip);
-            CompletePreviousCommand = new DelegateCommand(ExecuteCompletePrevious, () => EditingPreviousShipment);
+			ShowFindRepeatingRecipientsCommand = new DelegateCommand(ExecuteShowFindRepeatingRecipients, () => AccessToSeePackages);
+			ClearSearchCommand = new DelegateCommand(ExecuteClearSearch);
+			ShowEditPreviousShipmentCommand = new DelegateCommand(ExecuteShowEditPreviousShipment, () => AccessToSeePackages & CanShip);
+			CompletePreviousCommand = new AsyncDelegateCommand(ExecuteCompletePreviousAsync, () => EditingPreviousShipment, ex => OnCommandError(ex, nameof(CompletePreviousCommand)));
 			ShowVerifyPackagesCommand = new DelegateCommand(ExecuteShowVerifyPackages, () => AccessToSeePackages & CanAddNew);
+			RedownloadUpdateCommand = new DelegateCommand(ExecuteRedownloadUpdate, () => ShowRedownloadUpdate);
 
+			_userContext.Changed += (_, _) =>
+			{
+				RaisePropertyChanged(nameof(CurrentUser));
+				RaisePropertyChanged(nameof(AccessToEditSender));
+				RaisePropertyChanged(nameof(AccessToEditReceipient));
+				SaveCommand.RaiseCanExecuteChanged();
+				ShipCommand.RaiseCanExecuteChanged();
+				AddNewCommand.RaiseCanExecuteChanged();
+				ArriveCommand.RaiseCanExecuteChanged();
+				DeliverCommand.RaiseCanExecuteChanged();
+			};
 
-            _ = CheckSystemTimeAsync();
+			_ = CheckSystemTimeAsync();
 		}
 
-        private async Task CheckSystemTimeAsync()
+		private async Task ValidatePackageIdAsync(Package package)
+		{
+			// Debounce: NewPackageId changes on every keystroke. Only the last
+			// value should reach the server.
+			try { _idValidationCts?.Cancel(); } catch (ObjectDisposedException) { }
+			var cts = new CancellationTokenSource();
+			_idValidationCts = cts;
+
+			try
+			{
+				await Task.Delay(300, cts.Token).ConfigureAwait(true);
+
+				package.ClearError(nameof(Package.NewPackageId));
+
+				string id = (package.NewPackageId ?? string.Empty).Trim().ToLowerInvariant();
+				if (string.IsNullOrWhiteSpace(id))
+				{
+					package.SetError(nameof(Package.NewPackageId), "Package ID cannot be empty.");
+					return;
+				}
+
+				if (string.Equals(id, package.OriginalPackageId.Trim().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))
+					return;
+
+				if (!APIPackageDataProvider.IsValidPackageId(id))
+				{
+					package.SetError(nameof(Package.NewPackageId), Loc.Tr("PAS4U.MainWindow.WrongPackageIdFormat", "Package ID must look like CV123456789US."));
+					return;
+				}
+
+				bool exists = await _idValidator.ExistsAsync(id, cts.Token).ConfigureAwait(true);
+				if (cts.IsCancellationRequested)
+					return;
+
+				if (exists)
+					package.SetError(nameof(Package.NewPackageId), "ID already exists.");
+			}
+			catch (OperationCanceledException)
+			{
+				// A newer keystroke superseded this validation.
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception validating new package ID");
+			}
+			finally
+			{
+				if (ReferenceEquals(_idValidationCts, cts))
+					_idValidationCts = null;
+				cts.Dispose();
+			}
+		}
+
+		private void OnCommandError(Exception ex, string context)
+		{
+			Libmiroppb.Log(ex, $"Exception in {context}");
+			DoneButtonEnabled = true;
+			SpinnerVisible = Visibility.Collapsed;
+			_dialogs.ShowError(Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again."));
+		}
+
+		private async Task CheckSystemTimeAsync()
 		{
 			try
 			{
-				DateTimeOffset serverUtc = await _packageDataProvider.GetServerDateUtc().ConfigureAwait(true);
-				TimeSpan diff = (DateTimeOffset.UtcNow - serverUtc).Duration();
+				DateTimeOffset serverUtc = await _packageDataProvider.GetServerDateUtc(LifetimeToken).ConfigureAwait(true);
+				TimeSpan diff = (_clock.UtcNowOffset - serverUtc).Duration();
 				if (diff.TotalHours > 1)
 				{
 					Libmiroppb.Log("System time out of sync");
-					MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.SystemTimeOutOfSync", "We detected that the current system time is out of sync. Please fix or run this application as Administrator")}");
+					_dialogs.ShowMessage(Loc.Tr("PAS4U.MainWindow.SystemTimeOutOfSync", "We detected that the current system time is out of sync. Please fix or run this application as Administrator"));
 				}
+			}
+			catch (OperationCanceledException)
+			{
+				// The window is closing.
 			}
 			catch (Exception ex)
 			{
@@ -113,6 +212,7 @@ namespace PrintAndScan4Ukraine.ViewModel
                 {
                     _selectedPackage.ErrorsChanged -= SelectedPackage_ErrorsChanged;
                     _selectedPackage.PropertyChanged -= SelectedPackage_PropertyChanged;
+                    _idValidationCts?.Cancel();
 
                     if (_selectedPackage.Modified)
                         _ = SavePreviousPackageAsync(_selectedPackage); // Save previous package
@@ -135,7 +235,6 @@ namespace PrintAndScan4Ukraine.ViewModel
 					IsSelectedPackageShowing = Visibility.Visible;
 					_ = GetPackageLastStatusSafe();
 					SelectedPackage.NewPackageId = SelectedPackage.PackageId.ToLower();
-					StaticSelectedPackage = SelectedPackage;
 					ScrollListBox?.Invoke(this, EventArgs.Empty);
 				}
 				else
@@ -149,6 +248,13 @@ namespace PrintAndScan4Ukraine.ViewModel
         private void SelectedPackage_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             SaveCommand.RaiseCanExecuteChanged();
+
+            if (e.PropertyName == nameof(Package.NewPackageId) &&
+                sender is Package package &&
+                package.IsPackageBeingEdited)
+            {
+                _ = ValidatePackageIdAsync(package);
+            }
         }
 
         private void SelectedPackage_ErrorsChanged(object? sender, DataErrorsChangedEventArgs e)
@@ -174,6 +280,10 @@ namespace PrintAndScan4Ukraine.ViewModel
             {
                 await GetPackageLastStatus().ConfigureAwait(true);
             }
+            catch (OperationCanceledException)
+            {
+                // The window is closing.
+            }
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception loading last package status");
@@ -185,7 +295,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			var package = _selectedPackage;
 			if (package == null) return;
 
-			var statuses = await _packageDataProvider.GetStatusByPackage(package.PackageId).ConfigureAwait(true);
+			var statuses = await _packageDataProvider.GetStatusByPackage(package.PackageId, LifetimeToken).ConfigureAwait(true);
 
 			// The user may have selected another package while the request was in
 			// flight; never show the previous package's status on the new selection.
@@ -193,8 +303,6 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 			SelectedPackageLastStatus = statuses?.LastOrDefault();
 		}
-
-		public static Package? StaticSelectedPackage { get; set; } = null;
 
 		private Package_Status? _SelectedPackageStatus = new();
 
@@ -208,19 +316,10 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
-		private Users _CurrentUser = new();
-
 		public Users CurrentUser
 		{
-			get => _CurrentUser;
-			set
-			{
-				_CurrentUser = value;
-				RaisePropertyChanged();
-				RaisePropertyChanged("AccessToSender");
-				RaisePropertyChanged("AccessToEditSender");
-				RaisePropertyChanged("AccessToEditReceipient");
-			}
+			get => _userContext.Current;
+			set => _userContext.Set(value);
 		}
 
 		private bool _isOnline = true;

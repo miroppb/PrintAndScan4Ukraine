@@ -1,5 +1,6 @@
 ﻿using miroppb;
 using Newtonsoft.Json;
+using PrintAndScan4Ukraine.Data;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -11,12 +12,12 @@ using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Documents;
 
-namespace PrintAndScan4Ukraine.Data
+namespace PrintAndScan4Ukraine.Printing
 {
     public interface IPrintDataProvider
     {
         ObservableCollection<string> LoadPrinters();
-        Task<bool> PrintBarcodes(int starting, int ending, int copies, string printer);
+        Task<bool> PrintBarcodes(int starting, int ending, int copies, string printer, CancellationToken cancellationToken = default);
         bool CancelPrinting(string selectedPrinter);
         Task<bool> FindPackagesBetweenRange(int starting, int ending);
     }
@@ -38,7 +39,7 @@ namespace PrintAndScan4Ukraine.Data
             return list;
         }
 
-        public async Task<bool> PrintBarcodes(int starting, int ending, int copies, string printer)
+        public async Task<bool> PrintBarcodes(int starting, int ending, int copies, string printer, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(printer))
                 return false;
@@ -53,7 +54,7 @@ namespace PrintAndScan4Ukraine.Data
                     _cancellationSources.TryRemove(printer, out _);
                 }
 
-                var cts = new CancellationTokenSource();
+                var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 _cancellationSources[printer] = cts;
                 var token = cts.Token;
 

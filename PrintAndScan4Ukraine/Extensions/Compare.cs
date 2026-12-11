@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 public static class CompareExtension
@@ -6,7 +7,8 @@ public static class CompareExtension
 	public static List<Variance> Compare<T>(this T val1, T val2)
 	{
 		var variances = new List<Variance>();
-		var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+		var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+			.Where(p => p.CanRead && p.CanWrite);
 		foreach (var property in properties)
 		{
 			var v = new Variance

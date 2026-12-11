@@ -1,6 +1,4 @@
-﻿using PrintAndScan4Ukraine.Data;
-using PrintAndScan4Ukraine.Model;
-using PrintAndScan4Ukraine.ViewModel;
+﻿using PrintAndScan4Ukraine.ViewModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media.Animation;
@@ -14,13 +12,14 @@ namespace PrintAndScan4Ukraine
 	{
 		private readonly PackagesViewModel _viewModel;
 
-		public MarkAsArrivedWindow(Users user)
+		public MarkAsArrivedWindow(PackagesViewModel viewModel)
 		{
 			InitializeComponent();
-			_viewModel = new PackagesViewModel(new APIPackageDataProvider(ApiService.Create()), user);
+			_viewModel = viewModel;
 			DataContext = _viewModel;
 			PreviewKeyDown += _viewModel.PreviewKeyDownEvent;
 			_viewModel.ClosingRequest += (sender, e) => Close();
+			Closed += (_, _) => _viewModel.CancelLifetime();
 
             if (DataContext is INotifyPropertyChanged npc)
             {

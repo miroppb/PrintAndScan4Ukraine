@@ -1,4 +1,7 @@
-﻿using miroppb;
+﻿using Microsoft.Extensions.DependencyInjection;
+using miroppb;
+using PrintAndScan4Ukraine.Data;
+using PrintAndScan4Ukraine.Properties;
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -14,6 +17,7 @@ namespace PrintAndScan4Ukraine
 	public partial class App : Application
 	{
 		private static Mutex? _mutex;
+		private ServiceProvider? _services;
 
 		/// <summary> 
 		/// Sets the foreground window. 
@@ -57,6 +61,26 @@ namespace PrintAndScan4Ukraine
 
 			// Continue with normal startup if no other instance is running
 			base.OnStartup(e);
+
+			// Load the user's language before any window (and therefore any
+			// localized text) is created.
+			var savedLanguage = AppSettingsManager.GetLanguage();
+			if (!string.IsNullOrWhiteSpace(savedLanguage))
+				CodingSeb.Localization.Loc.Instance.CurrentLanguage = savedLanguage;
+			else
+				AppSettingsManager.SetLanguage(CodingSeb.Localization.Loc.Instance.CurrentLanguage ?? "en");
+
+			_services = AppServices.Build();
+
+			var mainWindow = _services.GetRequiredService<MainWindow>();
+			MainWindow = mainWindow;
+			mainWindow.Show();
+		}
+
+		protected override void OnExit(ExitEventArgs e)
+		{
+			_services?.Dispose();
+			base.OnExit(e);
 		}
 
 		private void NotifyExistingInstanceToShutdown(string appName)

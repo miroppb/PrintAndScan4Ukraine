@@ -1,6 +1,5 @@
 ﻿using miroppb;
 using Newtonsoft.Json;
-using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.ViewModel;
 using System;
 using System.Linq;
@@ -16,27 +15,30 @@ namespace PrintAndScan4Ukraine
 	{
 		private readonly PrintViewModel _viewmodel;
 
-		public PrintWindow()
+		public PrintWindow(PrintViewModel viewModel)
 		{
 			InitializeComponent();
 			Libmiroppb.Log("Welcome to (Print) And Scan 4 Ukraine. v" + Assembly.GetEntryAssembly()!.GetName().Version);
-			_viewmodel = new PrintViewModel(new PrintDataProvider(ApiService.Create()));
+			_viewmodel = viewModel;
 			DataContext = _viewmodel;
 			this.Loaded += Window_Loaded;
+			Closed += (_, _) => _viewmodel.CancelLifetime();
         }
 
 		private void Window_Loaded(object sender, RoutedEventArgs e)
 		{
-			_viewmodel.Printers.Clear();
-			_viewmodel.LoadPrinters();
-			Libmiroppb.Log($"Getting List of Printers: {JsonConvert.SerializeObject(_viewmodel.Printers)}");
 			try
 			{
+				_viewmodel.Printers.Clear();
+				_viewmodel.LoadPrinters();
+				Libmiroppb.Log($"Getting List of Printers: {JsonConvert.SerializeObject(_viewmodel.Printers)}");
 				if (_viewmodel.Printers.Count > 0)
 					_viewmodel.SelectedPrinter = _viewmodel.Printers.Where(x => x.Contains("ZPL")).FirstOrDefault()!;
 			}
-			catch (Exception ex) { Libmiroppb.Log(ex, "Exception in Window_Loaded"); }
-			
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Exception in Window_Loaded");
+			}
 		}
     }
 }

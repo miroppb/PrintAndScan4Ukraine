@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace PrintAndScan4Ukraine.Data
 {
-    public class APIMainDataProvider(IApiService apiService) : IMainDataProvider
+    public class APIMainDataProvider(IApiService apiService, ISessionManager sessionManager) : IMainDataProvider
     {
         private readonly HttpClient _httpClient = apiService.Client;
 
@@ -18,9 +18,8 @@ namespace PrintAndScan4Ukraine.Data
             // Authentication is handled by SessionManager. It sends the device
             // secret to /get-user, stores the short-lived token, and falls back
             // to a legacy api_key when talking to an old server.
-            var session = SessionManager.Instance;
-            await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
-            return session.CurrentUser ?? new Users();
+            await sessionManager.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            return sessionManager.CurrentUser ?? new Users();
         }
 
         public async Task Heartbeat(Users user, CancellationToken cancellationToken = default)

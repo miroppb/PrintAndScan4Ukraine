@@ -8,14 +8,15 @@ namespace PrintAndScan4Ukraine
 	/// </summary>
 	public partial class SearchSelectionWindow : Window
 	{
-		public readonly SearchViewModel _viewmodel;
+		public SearchViewModel ViewModel { get; }
 
-		public SearchSelectionWindow()
+		public SearchSelectionWindow(SearchViewModel viewModel)
 		{
 			InitializeComponent();
-			_viewmodel = new SearchViewModel();
-			DataContext = _viewmodel;
-			_viewmodel.ClosingRequest += (sender, e) => Close();
+			ViewModel = viewModel;
+			DataContext = ViewModel;
+			ViewModel.ClosingRequest += (sender, e) => Close();
+			Closed += (_, _) => ViewModel.CancelLifetime();
 		}
 	}
 }

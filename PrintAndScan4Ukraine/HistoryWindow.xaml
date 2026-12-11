@@ -6,109 +6,278 @@
 	xmlns:local="clr-namespace:PrintAndScan4Ukraine"
         mc:Ignorable="d"
         Title="{Tr 'PAS4U.HistoryWindow.Title', DefaultText='Shipment History'}"
-        Height="500" Width="650"
+        Height="640" Width="720"
+        MinHeight="420" MinWidth="560"
         Background="{StaticResource PageBackground}"
         WindowStartupLocation="CenterScreen"
         Icon="/barcode.png">
-    <Grid Margin="20" FocusManager.FocusedElement="{Binding ElementName=TxtSearch}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition/>
-        </Grid.RowDefinitions>
-        <!-- HEADER CARD -->
-        <Border Style="{StaticResource Card}">
-            <StackPanel>
-                <TextBlock Text="{Tr 'PAS4U.HistoryWindow.Title', DefaultText='Shipment History'}"
-                           FontSize="22"
-                           FontWeight="Bold"
-                           Foreground="{StaticResource HeaderText}"
-                           Margin="0 0 0 10"/>
-                <TextBlock Text="{Binding SenderName}"
-                           FontSize="16"
-                           FontWeight="SemiBold"
-                           Foreground="#1F2937"/>
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                    <TextBlock VerticalAlignment="Center" Foreground="#6B7280" Text="Search"/>
-                    <TextBlock Text="" Width="8"/>
-                    <TextBox x:Name="TxtSearch"
-                         Width="300"
-                         Height="32"
-                         VerticalAlignment="Center"
-                         VerticalContentAlignment="Center"
-                         TextAlignment="Left"
-                         Padding="4,0"
-                         Style="{StaticResource AppTextBox}"
-                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                         ToolTip="Search by recipient name, address or phone"
-                         KeyDown="TxtSearch_KeyDown"/>
+    <Grid FocusManager.FocusedElement="{Binding ElementName=TxtSearch}">
+        <!-- MAIN CARD -->
+        <Border Style="{StaticResource Card}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                Padding="24"
+                Margin="20">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- HEADER -->
+                <StackPanel Grid.Row="0">
+                    <TextBlock Text="{Tr 'PAS4U.HistoryWindow.Title', DefaultText='Shipment History'}"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource HeaderText}"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding SenderName}"
+                               FontSize="12"
+                               Foreground="#6B7280"
+                               HorizontalAlignment="Center"
+                               Margin="0 3 0 0"/>
                 </StackPanel>
-            </StackPanel>
-        </Border>
-        <!-- LIST CARD -->
-        <Border Grid.Row="1"
-                Style="{StaticResource Card}"
-                Margin="0 20 0 0">
+
+                <!-- BLUE ACCENT BAR -->
+                <Border Background="{StaticResource UA_Blue}"
+                        Grid.Row="1"
+                        Height="6"
+                        Width="140"
+                        CornerRadius="3"
+                        HorizontalAlignment="Center"
+                        Margin="0 12 0 15"/>
+
+                <!-- SEARCH -->
+                <Grid Grid.Row="2" Margin="0 0 0 8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Tr 'PAS4U.HistoryWindow.Search', DefaultText='Search'}"
+                               VerticalAlignment="Center"
+                               Foreground="#6B7280"
+                               Margin="0 0 8 0"/>
+                    <TextBox x:Name="TxtSearch"
+                             Grid.Column="1"
+                             Height="32"
+                             VerticalContentAlignment="Center"
+                             Padding="4,0"
+                             Style="{StaticResource AppTextBox}"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             KeyDown="TxtSearch_KeyDown"
+                             ToolTip="Search by package ID, sender, recipient, address or phone"/>
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding ResultsSummary}"
+                               VerticalAlignment="Center"
+                               Foreground="#6B7280"
+                               FontSize="11"
+                               Margin="10 0 0 0"/>
+                </Grid>
+
+                <!-- LISTVIEW -->
                 <ListView x:Name="LstItems"
-                      ItemsSource="{Binding PreviousShipmentsView}"
-                      SelectedItem="{Binding SelectedShipment}"
-                      BorderThickness="0"
-                      Background="#FAFAFA">
-                <ListView.ItemContainerStyle>
-                    <Style TargetType="ListViewItem">
-                        <Setter Property="Margin" Value="0 4"/>
-                        <Setter Property="Padding" Value="8"/>
-                        <Setter Property="Background" Value="White"/>
-                        <Setter Property="BorderBrush" Value="#D1D5DB"/>
-                        <Setter Property="BorderThickness" Value="1"/>
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                        <Setter Property="Cursor" Value="Hand"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListViewItem">
-                                    <Border x:Name="Bd"
-                                            Background="{TemplateBinding Background}"
-                                            BorderBrush="{TemplateBinding BorderBrush}"
-                                            BorderThickness="{TemplateBinding BorderThickness}"
-                                            CornerRadius="6">
-                                        <ContentPresenter Margin="4"/>
+                          Grid.Row="3"
+                          Margin="0 0 0 6"
+                          ItemsSource="{Binding PreviousShipmentsView}"
+                          SelectedItem="{Binding SelectedShipment, Mode=TwoWay}"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <!-- ITEM STYLE -->
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="Margin" Value="0 4"/>
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Background" Value="White"/>
+                            <Setter Property="BorderBrush" Value="#E5E7EB"/>
+                            <Setter Property="BorderThickness" Value="1"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListViewItem">
+                                        <Border x:Name="Bd"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="8">
+                                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#EAF6FF"/>
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource UA_Blue}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#FFF8DC"/>
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource UA_Yellow}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+
+                    <!-- ITEM TEMPLATE -->
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="12 10">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- PACKAGE ID + DELIVERY BADGE -->
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding PackageId}"
+                                               FontWeight="Bold"
+                                               FontSize="14"
+                                               Foreground="#111827"
+                                               VerticalAlignment="Center"/>
+                                    <Border Grid.Column="1"
+                                            CornerRadius="10"
+                                            Padding="8 2"
+                                            VerticalAlignment="Center">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#F3F4F6"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Delivery}" Value="True">
+                                                        <Setter Property="Background" Value="#DCFCE7"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Tr 'PAS4U.SearchWindow.Delivery', DefaultText='Delivery'}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#6B7280"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Delivery}" Value="True">
+                                                                <Setter Property="Foreground" Value="#166534"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Margin="4 0 0 0"
+                                                       FontSize="11"
+                                                       FontWeight="Bold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="✖"/>
+                                                        <Setter Property="Foreground" Value="#9CA3AF"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Delivery}" Value="True">
+                                                                <Setter Property="Text" Value="✔"/>
+                                                                <Setter Property="Foreground" Value="#166534"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
                                     </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource UA_Blue}"/>
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource UA_Yellow}"/>
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </ListView.ItemContainerStyle>
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition/>
-                                <RowDefinition/>
-                                <RowDefinition/>
-                            </Grid.RowDefinitions>
-                            <TextBlock Text="{Binding Recipient_Name}"
-                                       FontWeight="Bold"
-                                       FontSize="14"
-                                       Foreground="#1F2937"/>
-                            <TextBlock Text="{Binding Recipient_Address}"
-                                       Grid.Row="1"
-                                       Foreground="#374151"
-                                       TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding Recipient_Phone}"
-                                       Grid.Row="2"
-                                       Foreground="#374151"
-                                       TextWrapping="Wrap"/>
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                                </Grid>
+
+                                <!-- SENDER -->
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0 7 0 0">
+                                    <TextBlock Text="{Tr 'PAS4U.SearchWindow.From', DefaultText='From:'}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#6B7280"
+                                               Margin="0 0 5 0"/>
+                                    <TextBlock Text="{Binding Sender_Name}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="#1F2937"/>
+                                    <TextBlock Text="{Binding Sender_Phone}"
+                                               FontSize="12"
+                                               Foreground="#6B7280"
+                                               Margin="8 0 0 0"/>
+                                </StackPanel>
+
+                                <!-- RECIPIENT -->
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0 3 0 0">
+                                    <TextBlock Text="{Tr 'PAS4U.SearchWindow.To', DefaultText='To:'}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#6B7280"
+                                               Margin="0 0 5 0"/>
+                                    <TextBlock Text="{Binding Recipient_Name}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="#1F2937"/>
+                                    <TextBlock Text="{Binding Recipient_Phone}"
+                                               FontSize="12"
+                                               Foreground="#6B7280"
+                                               Margin="8 0 0 0"/>
+                                </StackPanel>
+
+                                <!-- RECIPIENT ADDRESS -->
+                                <TextBlock Grid.Row="3"
+                                           Text="{Binding Recipient_Address}"
+                                           TextWrapping="Wrap"
+                                           FontSize="12"
+                                           Foreground="#4B5563"
+                                           Margin="0 4 0 0"/>
+
+                                <!-- WEIGHT / VALUE -->
+                                <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0 6 0 0">
+                                    <TextBlock Text="{Tr 'PAS4U.HistoryWindow.Weight', DefaultText='Weight:'}"
+                                               FontSize="11"
+                                               Foreground="#6B7280"/>
+                                    <TextBlock Text="{Binding Weight}"
+                                               FontSize="11"
+                                               Foreground="#374151"
+                                               Margin="4 0 0 0"/>
+                                    <TextBlock Text="{Tr 'PAS4U.HistoryWindow.Value', DefaultText='Value:'}"
+                                               FontSize="11"
+                                               Foreground="#6B7280"
+                                               Margin="16 0 0 0"/>
+                                    <TextBlock Text="{Binding Total}"
+                                               FontSize="11"
+                                               Foreground="#374151"
+                                               Margin="4 0 0 0"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <!-- FOOTER -->
+                <Grid Grid.Row="4" Margin="0 12 0 0">
+                    <TextBlock Text="{Tr 'PAS4U.HistoryWindow.DoubleClickHint', DefaultText='Double-click a shipment to reuse it.'}"
+                               FontSize="11"
+                               Foreground="#6B7280"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Left"/>
+                    <Button Content="{Tr 'PAS4U.SearchWindow.Close', DefaultText='Close'}"
+                            Command="{Binding CloseCommand}"
+                            Style="{StaticResource AccentButtonYellow}"
+                            Width="120"
+                            HorizontalAlignment="Right"
+                            Margin="0"/>
+                </Grid>
+            </Grid>
         </Border>
     </Grid>
 </Window>

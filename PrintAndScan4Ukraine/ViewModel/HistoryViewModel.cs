@@ -1,31 +1,40 @@
-﻿using PrintAndScan4Ukraine.Model;
+﻿using PrintAndScan4Ukraine.Command;
+using PrintAndScan4Ukraine.Model;
+using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using System.Linq;
 using System.Windows.Data;
-using System.Globalization;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-	public class HistoryViewModel : INotifyPropertyChanged
+	public class HistoryViewModel : ClosableViewModel
 	{
-		public event PropertyChangedEventHandler? PropertyChanged;
+		public DelegateCommand CloseCommand { get; }
 
-		protected virtual void RaisePropertyChanged([CallerMemberName] string? propertyName = null)
+		public HistoryViewModel()
 		{
-			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+			CloseCommand = new DelegateCommand(() => OnClosingRequest(), () => true);
 		}
 
 		private bool FilterPreviousShipments(object? obj)
 		{
 			if (obj is not Package p)
 				return false;
-			if (string.IsNullOrWhiteSpace(SearchText))
+
+			var q = SearchText.Trim();
+			if (q.Length == 0)
 				return true;
-			var q = SearchText.Trim().ToLower(CultureInfo.InvariantCulture);
-			return (p.Recipient_Name ?? string.Empty).ToLower(CultureInfo.InvariantCulture).Contains(q)
-				|| (p.Recipient_Address ?? string.Empty).ToLower(CultureInfo.InvariantCulture).Contains(q)
-				|| (p.Recipient_Phone ?? string.Empty).ToLower(CultureInfo.InvariantCulture).Contains(q);
+
+			bool Contains(string? value) => value != null && value.Contains(q, StringComparison.OrdinalIgnoreCase);
+
+			return Contains(p.PackageId)
+				|| Contains(p.Sender_Name)
+				|| Contains(p.Sender_Address)
+				|| Contains(p.Sender_Phone)
+				|| Contains(p.Recipient_Name)
+				|| Contains(p.Recipient_Address)
+				|| Contains(p.Recipient_Phone);
 		}
 
 		private string _senderName = string.Empty;
@@ -33,11 +42,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 		public string SenderName
 		{
 			get => _senderName;
-			set
-			{
-				_senderName = value;
-				RaisePropertyChanged();
-			}
+			set => SetProperty(ref _senderName, value ?? string.Empty);
 		}
 
 		private ObservableCollection<Package> _previousShipments = new();
@@ -48,14 +53,16 @@ namespace PrintAndScan4Ukraine.ViewModel
 			get => _previousShipments;
 			set
 			{
-				_previousShipments = value ?? new ObservableCollection<Package>();
-				RaisePropertyChanged();
+				if (!SetProperty(ref _previousShipments, value ?? new ObservableCollection<Package>()))
+					return;
+
 				// recreate view when collection is replaced
 				PreviousShipmentsView = CollectionViewSource.GetDefaultView(_previousShipments);
 				if (PreviousShipmentsView != null)
-				{
 					PreviousShipmentsView.Filter = FilterPreviousShipments;
-				}
+
+				RaisePropertyChanged(nameof(VisibleCount));
+				RaisePropertyChanged(nameof(ResultsSummary));
 			}
 		}
 
@@ -65,11 +72,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 		public ICollectionView? PreviousShipmentsView
 		{
 			get => _previousShipmentsView;
-			private set
-			{
-				_previousShipmentsView = value;
-				RaisePropertyChanged();
-			}
+			private set => SetProperty(ref _previousShipmentsView, value);
 		}
 
 		private string _searchText = string.Empty;
@@ -79,22 +82,29 @@ namespace PrintAndScan4Ukraine.ViewModel
 			get => _searchText;
 			set
 			{
-				_searchText = value ?? string.Empty;
-				RaisePropertyChanged();
+				if (!SetProperty(ref _searchText, value ?? string.Empty))
+					return;
+
 				PreviousShipmentsView?.Refresh();
+				RaisePropertyChanged(nameof(VisibleCount));
+				RaisePropertyChanged(nameof(ResultsSummary));
 			}
 		}
+
+		public int VisibleCount => PreviousShipmentsView?.Cast<object>().Count() ?? 0;
+
+		public string ResultsSummary => PreviousShipments.Count == 0
+			? string.Empty
+			: string.IsNullOrWhiteSpace(SearchText)
+				? $"{PreviousShipments.Count}"
+				: $"{VisibleCount} of {PreviousShipments.Count}";
 
 		private Package? _selectedShipment = null;
 
 		public Package? SelectedShipment
 		{
-			get => _selectedShipment!;
-			set
-			{
-				_selectedShipment = value;
-				RaisePropertyChanged();
-			}
+			get => _selectedShipment;
+			set => SetProperty(ref _selectedShipment, value);
 		}
 	}
 }

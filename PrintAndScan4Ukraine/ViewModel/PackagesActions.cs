@@ -1,11 +1,11 @@
-﻿using AutoUpdaterDotNET;
-using CodingSeb.Localization;
+﻿using CodingSeb.Localization;
 using miroppb;
 using Newtonsoft.Json;
 using OfficeOpenXml;
 using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.Extensions;
 using PrintAndScan4Ukraine.Model;
+using PrintAndScan4Ukraine.Services;
 using ServiceStack;
 using System;
 using System.Collections.Generic;
@@ -17,34 +17,18 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Forms;
 using System.Windows.Input;
 using Xceed.Document.NET;
 using Xceed.Words.NET;
 
 namespace PrintAndScan4Ukraine.ViewModel
 {
-	public partial class PackagesViewModel : INotifyPropertyChanged
+	public partial class PackagesViewModel
 	{
-		private const int CacheVersion = 1;		private static string CachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrintAndScan4Ukraine", "packages.cache.json");
+		private const int CacheVersion = 2;		private static string CachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrintAndScan4Ukraine", "packages.cache.json");
 
 		private static readonly object CacheFileLock = new();
 		private static readonly SemaphoreSlim CacheWriteGate = new(1, 1);
-
-		private async Task RunSafeAsync(Func<Task> action, string context)
-		{
-			try
-			{
-				await action().ConfigureAwait(true);
-			}
-			catch (Exception ex)
-			{
-				Libmiroppb.Log(ex, context);
-				DoneButtonEnabled = true;
-				SpinnerVisible = Visibility.Collapsed;
-				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
-			}
-		}
 
 		private bool TryLoadCache()
 		{
@@ -128,17 +112,25 @@ namespace PrintAndScan4Ukraine.ViewModel
 		{
 			try
 			{
-				return await LoadCoreAsync().ConfigureAwait(true);
+				// Progress<T> captures the UI context, so status text is marshalled
+				// back to the UI thread even if the sync moves off it later.
+				var progress = new Progress<string>(text => LoadingText = text);
+				return await LoadCoreAsync(progress).ConfigureAwait(true);
+			}
+			catch (OperationCanceledException)
+			{
+				// The window is closing; not an error.
+				return false;
 			}
 			catch (Exception ex)
 			{
 				Libmiroppb.Log(ex, "Exception in LoadAsync");
-				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+				_dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
 				return false;
 			}
 		}
 
-		private async Task<bool> LoadCoreAsync()
+		private async Task<bool> LoadCoreAsync(IProgress<string>? progress = null)
 		{
 			// Cache first: an offline user should still see the last known packages.
 			bool fromCache = TryLoadCache();
@@ -158,26 +150,27 @@ namespace PrintAndScan4Ukraine.ViewModel
 				// Full sync (first run / no token yet). Show a loading overlay
 				// only for this heavy initial download, not for later syncs.
 				SpinnerVisible = Visibility.Visible;
-				LoadingText = "Connecting to server...";
+				progress?.Report("Connecting to server...");
 				try
 				{
 					var all = new List<Package>();
 					string? cursor = null;
 					string? newToken = null;
-					LoadingText = "Downloading packages...";
+					progress?.Report("Downloading packages...");
 					do
 					{
-						var page = await _packageDataProvider.GetPackageChangesAsync(null, cursor, 1000).ConfigureAwait(true);
+						var page = await _packageDataProvider.GetPackageChangesAsync(null, cursor, 1000, LifetimeToken).ConfigureAwait(true);
 						if (!page.Success)
 						{
 							Libmiroppb.Log("Initial package sync failed; keeping the existing package list", Libmiroppb.LogType.Error);
-							System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+							_dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
 							return false;
 						}
 						all.AddRange(page.Packages);
 						cursor = page.NextCursor;
 						if (!string.IsNullOrWhiteSpace(page.ServerTime))
 							newToken = page.ServerTime;
+						progress?.Report($"Downloading packages... {all.Count}");
 					}
 					while (!string.IsNullOrWhiteSpace(cursor));
 
@@ -210,7 +203,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			{
 				List<Package> ListOfPackages = new List<Package>();
 
-				var packages = await _packageDataProvider.GetByNameAsync(SenderName, senderOnly, useArchive).ConfigureAwait(true);
+				var packages = await _packageDataProvider.GetByNameAsync(SenderName, senderOnly, useArchive, LifetimeToken).ConfigureAwait(true);
 				if (packages != null)
 					packages.ToList().ForEach(ListOfPackages.Add);
 
@@ -219,10 +212,10 @@ namespace PrintAndScan4Ukraine.ViewModel
 			return null;
 		}
 
-		public async void ExecuteSave()
+		public async Task ExecuteSaveAsync()
 		{
 			if (await Save().ConfigureAwait(true))
-				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.PackageSaved", "Package has been saved manually")}", "");
+				_dialogs.ShowMessage($"{Loc.Tr("PAS4U.MainWindow.PackageSaved", "Package has been saved manually")}", "");
 		}
 
 		public async Task<bool> Save() => await Save(SelectedPackage).ConfigureAwait(true);
@@ -259,11 +252,11 @@ namespace PrintAndScan4Ukraine.ViewModel
 				}
 				else if (!IsOnline)
 				{
-					System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "Can't save. Make sure you have an internet connection.")}", "");
+					_dialogs.ShowMessage($"{Loc.Tr("PAS4U.MainWindow.Offline", "Can't save. Make sure you have an internet connection.")}", "");
 				}
 				else
 				{
-					System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Can't save. Error saving package")}", "");
+					_dialogs.ShowMessage($"{Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Can't save. Error saving package")}", "");
 				}
 
 				return false;
@@ -274,7 +267,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
-		public async void SaveAll()
+		public async Task SaveAllAsync()
 		{
 			if (!IsOnline || Packages == null) return;
 
@@ -331,45 +324,41 @@ namespace PrintAndScan4Ukraine.ViewModel
 		public async Task<bool> Export(IEnumerable<Package> packages, bool useArchive = false)
 		{
 			Libmiroppb.Log($"Starting Export");
-			SaveFileDialog sfd = new()
-			{
-				Filter = "Excel File|*.xlsx"
-			};
-			if (sfd.ShowDialog() != DialogResult.OK)
+			string? fileName = _fileService.PickSaveFile();
+			if (string.IsNullOrWhiteSpace(fileName))
 				return false;
 
 			try
 			{
 				//Check if file selected already exists
-				bool FileExists = File.Exists(sfd.FileName);
+				bool FileExists = File.Exists(fileName);
 				if (FileExists)
 				{
-					if (System.Windows.Forms.MessageBox.Show($"{Loc.Tr("PAS4U.ScanShippedWindow.ExportingFileAlreadyExists", "Selected file already exists. Do you want to add selected packages to it?")}", "",
-					MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.No)
+					if (!_dialogs.Confirm($"{Loc.Tr("PAS4U.ScanShippedWindow.ExportingFileAlreadyExists", "Selected file already exists. Do you want to add selected packages to it?")}", "", DialogIcon.Warning))
 					{
-						Libmiroppb.Log($"Selected file {sfd.FileName} exists. Not adding packages to file");
+						Libmiroppb.Log($"Selected file {fileName} exists. Not adding packages to file");
 						return false;
 					}
 					else
-						Libmiroppb.Log($"Selected file {sfd.FileName} exists. Adding packages to file");
+						Libmiroppb.Log($"Selected file {fileName} exists. Adding packages to file");
 				}
 				else
-					Libmiroppb.Log($"Selected file {sfd.FileName} is a new file");
+					Libmiroppb.Log($"Selected file {fileName} is a new file");
 
 
 				//lets get all statuses
-				var statuses = await _packageDataProvider.GetAllStatuses([.. packages.Select(x => x.PackageId)], useArchive).ConfigureAwait(true);
+				var statuses = await _packageDataProvider.GetAllStatuses([.. packages.Select(x => x.PackageId)], useArchive, LifetimeToken).ConfigureAwait(true);
 				if (statuses == null)
 				{
-					System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
+					_dialogs.ShowError($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
 					return false;
 				}
 
 
-                Libmiroppb.Log($"Exporting to XLSX. Filename: {sfd.FileName}");
+                Libmiroppb.Log($"Exporting to XLSX. Filename: {fileName}");
                 ExcelPackage.License.SetNonCommercialOrganization("PrintAndScan4Ukraine");
 
-                using (var excelPack = new ExcelPackage(new FileInfo(sfd.FileName)))
+                using (var excelPack = new ExcelPackage(new FileInfo(fileName)))
 				{
 					List<Package_less> list = _packageDataProvider.MapPackagesAndStatusesToLess(packages.OrderBy(x => x.PackageId), statuses!);
 
@@ -402,41 +391,49 @@ namespace PrintAndScan4Ukraine.ViewModel
 					excelPack.Save();
 				}
 
-				long uploadedExportId = await _packageDataProvider.UploadExportedFile(sfd.FileName).ConfigureAwait(true);
+				long uploadedExportId = await _packageDataProvider.UploadExportedFile(fileName, LifetimeToken).ConfigureAwait(true);
 				if (uploadedExportId < 0)
 				{
 					Libmiroppb.Log("Export was written locally but could not be uploaded", Libmiroppb.LogType.Error);
-					System.Windows.MessageBox.Show("The file was saved locally, but uploading it failed. The packages were not removed from the list.");
+					_dialogs.ShowError("The file was saved locally, but uploading it failed. The packages were not removed from the list.");
 					return false;
 				}
 
 				Libmiroppb.Log($"Packages exported: {JsonConvert.SerializeObject(packages.Select(x => x.Id).ToList())}");
-				System.Windows.MessageBox.Show($"Exported to: {sfd.FileName}");
+				_dialogs.ShowMessage($"Exported to: {fileName}");
 				return true;
+			}
+			catch (OperationCanceledException)
+			{
+				Libmiroppb.Log("Export cancelled");
+				return false;
 			}
 			catch (Exception ex)
 			{
 				Libmiroppb.Log(ex, "Exception in Export");
-				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
+				_dialogs.ShowError($"{Loc.Tr("PAS4U.SearchSelectionWindow.Error", "An unexpected error occused. Please try again.")}");
 				return false;
 			}
 		}
 
 		public event EventHandler? HistoryShown;
 
-		private async void ShowHistory()
+		private async Task ShowHistoryAsync()
 		{
 			if (SelectedPackage.Sender_Name == string.Empty)
 				return;
-			List<Package>? PreviousPackages = await LoadByNameAsync(SelectedPackage.Sender_Name!).ConfigureAwait(true);
-			HistoryWindow historyWindow = new(SelectedPackage.Sender_Name!, PreviousPackages?.Where(x => x.PackageId != SelectedPackage.PackageId).ToList());
-			Libmiroppb.Log($"Showing history for package {SelectedPackage.PackageId}: {PreviousPackages?.Count ?? 0} previous package(s)");
-			historyWindow.ShowDialog();
 
-			if (historyWindow.DoubleClicked && historyWindow.SelectedPackageToUse != null)
+			List<Package>? PreviousPackages = await LoadByNameAsync(SelectedPackage.Sender_Name!).ConfigureAwait(true);
+			Libmiroppb.Log($"Showing history for package {SelectedPackage.PackageId}: {PreviousPackages?.Count ?? 0} previous package(s)");
+
+			Package? selected = _windows.ShowHistory(
+				SelectedPackage.Sender_Name!,
+				PreviousPackages?.Where(x => x.PackageId != SelectedPackage.PackageId).ToList());
+
+			if (selected != null)
 			{
-				Libmiroppb.Log($"Replacing current package {SelectedPackage.PackageId} with {historyWindow.SelectedPackageToUse.PackageId}");
-				Package p = historyWindow.SelectedPackageToUse;
+				Libmiroppb.Log($"Replacing current package {SelectedPackage.PackageId} with {selected.PackageId}");
+				Package p = selected;
 				SelectedPackage.Sender_Name = p.Sender_Name; //in case we do a partial search
 				SelectedPackage.Sender_Address = p.Sender_Address;
 				SelectedPackage.Sender_Phone = p.Sender_Phone;
@@ -450,31 +447,23 @@ namespace PrintAndScan4Ukraine.ViewModel
 				// Immediately save the replaced values to avoid the periodic autosave
 				// later firing while the user is editing and causing caret jumps.
 				// Save will clear Modified when successful.
-				try
-				{
-					if (IsOnline)
-					{
-						// Fire-and-forget but observe exceptions
-						var _ = Save(SelectedPackage);
-					}
-				}
-				catch { }
+				if (IsOnline)
+					await Save(SelectedPackage).ConfigureAwait(true);
 
 				HistoryShown?.Invoke(this, EventArgs.Empty);
             }
 		}
 
-		private async void ShowShipWindow()
+		private async Task ShowShipWindowAsync()
 		{
 			int current = SelectedPackage != null ? SelectedPackage.Id! : 0;
-			MarkAsShippedWindow shippedWindow = new(this);
 			Libmiroppb.Log("Opening Scan as Shipped Window");
-			shippedWindow.ShowDialog();
+			_windows.ShowShipped(this);
 			await LoadAsync().ConfigureAwait(true);
 			SelectedPackage = Packages.FirstOrDefault(x => x.Id == current)!;
 		}
 
-		private async void ShowAddNewWindow()
+		private async Task ShowAddNewWindowAsync()
 		{
 			if (IsEditingPackageID)
 			{
@@ -486,8 +475,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 				AddMultipleText = Loc.Tr("PAS4U.ScanNewWindow.TopText", "Scan New Barcode to Add");
 				AddMultipleVisible = Visibility.Visible;
 			}
-			ScanNewWindow scanNewWindow = new(this);
-			scanNewWindow.ShowDialog();
+			_windows.ShowAddNew(this);
 			if (WasSomethingSet)
 			{
 				await Save().ConfigureAwait(true);
@@ -508,7 +496,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 				if (missingIds.Count > 0)
 				{
-					var fetched = await _packageDataProvider.GetPackagesAsync(missingIds, false).ConfigureAwait(true);
+					var fetched = await _packageDataProvider.GetPackagesAsync(missingIds, false, LifetimeToken).ConfigureAwait(true);
 					foreach (var pkg in fetched ?? Enumerable.Empty<Package>())
 					{
 						if (!Packages.Any(p => p.PackageId == pkg.PackageId))
@@ -535,22 +523,20 @@ namespace PrintAndScan4Ukraine.ViewModel
 				ExecuteAddMultiple(); //flip it back
 		}
 
-		private async void ShowArriveWindow()
+		private async Task ShowArriveWindowAsync()
 		{
 			int current = SelectedPackage != null ? SelectedPackage.Id! : 0;
-			MarkAsArrivedWindow arrivedWindow = new(CurrentUser);
 			Libmiroppb.Log("Opening Scan as Arrived Window");
-			arrivedWindow.ShowDialog();
+			_windows.ShowArrived();
 			await LoadAsync().ConfigureAwait(true);
 			SelectedPackage = Packages.FirstOrDefault(x => x.Id == current)!;
 		}
 
-		private async void ShowDeliverWindow()
+		private async Task ShowDeliverWindowAsync()
 		{
 			int current = SelectedPackage != null ? SelectedPackage.Id! : 0;
-			MarkAsDeliveredWindow deliveredWindow = new(CurrentUser);
 			Libmiroppb.Log("Opening Scan as Delivered Window");
-			deliveredWindow.ShowDialog();
+			_windows.ShowDelivered();
 			await LoadAsync().ConfigureAwait(true);
 			SelectedPackage = Packages.FirstOrDefault(x => x.Id == current)!;
 		}
@@ -558,17 +544,16 @@ namespace PrintAndScan4Ukraine.ViewModel
 		private void ExecuteExport()
 		{
 			ExportButtonEnabled = true;
-			ReportSelection win = new(this);
-			win.ShowDialog();
+			_windows.ShowReportSelection(this);
 		}
 
-		private async void ExecuteDoneCommand(object FromWhere)
-			=> await RunSafeAsync(() => DoneAsync(FromWhere), nameof(ExecuteDoneCommand));
+		private Task ExecuteDoneAsync(object? FromWhere)
+			=> DoneAsync(FromWhere);
 
-		private async Task DoneAsync(object FromWhere)
+		private async Task DoneAsync(object? FromWhere)
 		{
 			int status = 1;
-			switch (FromWhere.ToString())
+			switch (FromWhere?.ToString())
 			{
 				case "Shipped":
 					status = 2;
@@ -595,7 +580,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			{
 				DoneButtonEnabled = true;
 				CodesScanned = $"{Loc.Tr("PAS4U.ScanShippedWindow.BarcodesScanned", "Barcodes Scanned")}: {barCodes.Count}";
-				System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+				_dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
 				return;
 			}
 			Libmiroppb.Log("Done");
@@ -611,19 +596,19 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 				if (BarcodesNotInPackages.Count > 0)
 				{
-					System.Windows.MessageBox.Show(string.Format($"{Loc.Tr("PAS4U.ScanShippedWindow.ScannedButNotOnListText", "Following barcodes were scanned but not on list of packages:{0}{0}{1}{0}{0}The new statuses will be added to the database. " +
+					_dialogs.ShowMessage(string.Format($"{Loc.Tr("PAS4U.ScanShippedWindow.ScannedButNotOnListText", "Following barcodes were scanned but not on list of packages:{0}{0}{1}{0}{0}The new statuses will be added to the database. " +
 						"List will be saved on the desktop")}", Environment.NewLine, string.Join(", ", BarcodesNotInPackages)));
 					StreamWriter w = new(Environment.GetFolderPath(Environment.SpecialFolder.Desktop) + $"\\Shipped_{DateTime.Now:MM-dd-yyyy}.txt");
 					w.WriteLine($"Barcodes scanned as shipped that weren't on the list on {DateTime.Now:MM/dd/yyyy}:");
 					BarcodesNotInPackages.ForEach(w.WriteLine);
 					w.Close();
 
-					if (System.Windows.Forms.MessageBox.Show("Do you want a report of the missing packages?", "", MessageBoxButtons.YesNo) == DialogResult.Yes)
+					if (_dialogs.Confirm("Do you want a report of the missing packages?"))
 					{
-						var lst = await _packageDataProvider.FindMissingPackages(BarcodesNotInPackages).ConfigureAwait(true);
+						var lst = await _packageDataProvider.FindMissingPackages(BarcodesNotInPackages, LifetimeToken).ConfigureAwait(true);
 						var CodesWithoutPackage = lst.Where(x => !x.InPackages).ToList();
 						var CodesWithPackages = lst.Where(x => x.InPackages).ToList();
-						var users = await _packageDataProvider.GetUserIDsAndNames().ConfigureAwait(true);
+						var users = await _packageDataProvider.GetUserIDsAndNames(LifetimeToken).ConfigureAwait(true);
 
 						using (DocX document = DocX.Create(Environment.GetFolderPath(Environment.SpecialFolder.Desktop) + $"\\MissingPackages_{DateTime.Now:MM-dd-yyyy}.docx"))
 						{
@@ -665,7 +650,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 							}
 							document.Save();
 						}
-						System.Windows.Forms.MessageBox.Show($"File saved to Desktop: MissingPackages_{DateTime.Now:MM-dd-yyyy}.docx");
+						_dialogs.ShowMessage($"File saved to Desktop: MissingPackages_{DateTime.Now:MM-dd-yyyy}.docx");
 					}
 				}
 
@@ -674,7 +659,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 					Libmiroppb.Log($"Starting Export as {FromWhere}");
 					bool exported = await Export(packages).ConfigureAwait(true);
 					Libmiroppb.Log("Done");
-					if (exported && System.Windows.MessageBox.Show($"{Loc.Tr("PAS4U.ScanShippedWindow.RemoveFromListText", "Should we remove these packages from the list?")}", "", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+					if (exported && _dialogs.Confirm($"{Loc.Tr("PAS4U.ScanShippedWindow.RemoveFromListText", "Should we remove these packages from the list?")}", ""))
 					{
 						packages.ForEach(x => x.Removed = true);
 						await UpdateRecords(packages, -2).ConfigureAwait(true);
@@ -685,7 +670,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			else if (status == 3)
 			{
 				//get packages from db for all scanned barcodes
-				IEnumerable<Package> packages = await _packageDataProvider.GetPackagesAsync(barCodes, true).ConfigureAwait(true);
+				IEnumerable<Package> packages = await _packageDataProvider.GetPackagesAsync(barCodes, true, LifetimeToken).ConfigureAwait(true);
 				List<Package> packages1 = packages.ToList();
 				
 				//find packages that don't have records
@@ -694,7 +679,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 				//prompt to save the list to desktop
 				if (BarcodesNotInPackages.Count > 0)
 				{
-					System.Windows.MessageBox.Show(string.Format($"{Loc.Tr("PAS4U.ScanShippedWindow.ScannedButNotOnListText", "Following barcodes were scanned but not on list of packages:{0}{0}{1}{0}{0}The new statuses will be added to the database. " +
+					_dialogs.ShowMessage(string.Format($"{Loc.Tr("PAS4U.ScanShippedWindow.ScannedButNotOnListText", "Following barcodes were scanned but not on list of packages:{0}{0}{1}{0}{0}The new statuses will be added to the database. " +
 						"List will be saved on the desktop")}", Environment.NewLine, string.Join(", ", BarcodesNotInPackages)));
 					StreamWriter w = new(Environment.GetFolderPath(Environment.SpecialFolder.Desktop) + $"\\Arrived_{DateTime.Now:MM-dd-yyyy}.txt");
 					w.WriteLine($"Barcodes scanned as arrived that weren't on the list on {DateTime.Now:MM/dd/yyyy}:");
@@ -714,8 +699,8 @@ namespace PrintAndScan4Ukraine.ViewModel
 			OnClosingRequest();
 		}
 
-		public async void ExecuteGenerateReport()
-			=> await RunSafeAsync(GenerateReportAsync, nameof(ExecuteGenerateReport));
+		private Task ExecuteGenerateReportAsync()
+			=> GenerateReportAsync();
 
 		private async Task GenerateReportAsync()
 		{
@@ -731,7 +716,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			Stopwatch stopwatch = new();
 			stopwatch.Start();
 
-			IEnumerable<Package>? PackagesFromDates = await _packageDataProvider.GetPackagesByDateAndLastStatusAsync(ExportStartDate, ExportEndDate, ReportLastStatus);
+			IEnumerable<Package>? PackagesFromDates = await _packageDataProvider.GetPackagesByDateAndLastStatusAsync(ExportStartDate, ExportEndDate, ReportLastStatus, LifetimeToken);
 
 			stopwatch.Stop();
 			Libmiroppb.Log($"Generating report for: {ExportStartDate}, {ExportEndDate}, {ReportLastStatus}. Ran for: {stopwatch.Elapsed}");
@@ -782,7 +767,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			string? cursor = null;
 			do
 			{
-				var page = await _packageDataProvider.GetPackageChangesAsync(_lastSyncToken, cursor, 1000).ConfigureAwait(true);
+				var page = await _packageDataProvider.GetPackageChangesAsync(_lastSyncToken, cursor, 1000, LifetimeToken).ConfigureAwait(true);
 				if (!page.Success)
 				{
 					Libmiroppb.Log("Package delta sync failed", Libmiroppb.LogType.Error);
@@ -822,7 +807,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 		internal async Task<bool?> VerifyIfExists(string barCode)
 		{
 			if (IsOnline)
-				return await _packageDataProvider.VerifyIfExists(barCode).ConfigureAwait(true);
+				return await _packageDataProvider.VerifyIfExists(barCode, LifetimeToken).ConfigureAwait(true);
 			else
 				return null;
 		}
@@ -839,7 +824,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			BarCode += ToChar(e.Key).ToString().Replace("\0", "");
 		}
 
-		public async void NewPreviewKeyDownEvent(object sender, System.Windows.Input.KeyEventArgs e)
+		public async Task NewPreviewKeyDownAsync(object sender, System.Windows.Input.KeyEventArgs e)
 		{
 			if (AddMultipleNew && IsOnline && e.Key == Key.Enter)
 			{
@@ -889,31 +874,30 @@ namespace PrintAndScan4Ukraine.ViewModel
 				if (Packages.FirstOrDefault(x => x.PackageId == _barcode) == null)
 				{
 					bool? DoubleCheck = await VerifyIfExists(_barcode).ConfigureAwait(true);
-					if (DoubleCheck == null) { System.Windows.MessageBox.Show(Loc.Tr("PAS4U.MainWindow.Offline", "You're Offline")); }
+					if (DoubleCheck == null) { _dialogs.ShowError(Loc.Tr("PAS4U.MainWindow.Offline", "You're Offline")); }
 					else if (DoubleCheck.Value)
 					{
 						WasSomethingSet = false;
 						Libmiroppb.Log("Package Already Exists: " + _barcode);
 						if (!IsEditingPackageID)
-							System.Windows.MessageBox.Show(Loc.Tr("PAS4U.ScanNewWindow.AlreadyExistsText", "Package already exists"));
+							_dialogs.ShowMessage(Loc.Tr("PAS4U.ScanNewWindow.AlreadyExistsText", "Package already exists"));
 						BarCodeThatWasSet = _barcode;
 					}
 					else
 					{
-						if (!IsEditingPackageID | (IsEditingPackageID && System.Windows.MessageBox.Show(Loc.Tr("PAS4U.ScanNewWindow.NewWhileEditing", "You're in the process of editing barcodes, and are about to add a new barcode"),
-							"Are you sure?", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes))
+						if (!IsEditingPackageID | (IsEditingPackageID && _dialogs.Confirm(Loc.Tr("PAS4U.ScanNewWindow.NewWhileEditing", "You're in the process of editing barcodes, and are about to add a new barcode"),
+							"Are you sure?", DialogIcon.Question)))
 						{
 							var inserted = await Insert(new()
 							{
-								PackageId = _barcode,
-								Contents = JsonConvert.SerializeObject(new List<Contents>() { })
+								PackageId = _barcode
 							}).ConfigureAwait(true);
 
 							if (!inserted)
 							{
 								WasSomethingSet = false;
 								BarCodeThatWasSet = string.Empty;
-								System.Windows.MessageBox.Show(Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Can't save. Error saving package"));
+								_dialogs.ShowError(Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Can't save. Error saving package"));
 								return;
 							}
 
@@ -928,7 +912,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 							if (!insertedstatus)
 							{
 								Libmiroppb.Log($"Package {_barcode} was inserted, but its initial status could not be saved", Libmiroppb.LogType.Error);
-								System.Windows.MessageBox.Show("The package was added, but its initial status could not be saved.");
+								_dialogs.ShowError("The package was added, but its initial status could not be saved.");
 							}
 						}
 					}
@@ -938,7 +922,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 					WasSomethingSet = false;
 					Libmiroppb.Log("Package Already Exists: " + _barcode);
 					if (!IsEditingPackageID)
-						System.Windows.MessageBox.Show(Loc.Tr("PAS4U.ScanNewWindow.AlreadyExistsText", "Package already exists"));
+						_dialogs.ShowMessage(Loc.Tr("PAS4U.ScanNewWindow.AlreadyExistsText", "Package already exists"));
 					BarCodeThatWasSet = _barcode;
 				}
 			}
@@ -947,7 +931,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 				WasSomethingSet = false;
 				Libmiroppb.Log("Wrong Format: " + _barcode);
 				string WrongText = string.Format(Loc.Tr("PAS4U.ScanNewWindow.WrongFormatText", "Package number not in correct format\n\nNumber: {0}"), _barcode);
-				System.Windows.MessageBox.Show(WrongText);
+				_dialogs.ShowError(WrongText);
 				BarCodeThatWasSet = string.Empty;
 			}
 		}
@@ -961,28 +945,31 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		private void ExecuteShowSearch()
 		{
-			SearchSelectionWindow searchSelection = new();
-			searchSelection._viewmodel.PackagesOnList = [.. Packages.Select(x => x.PackageId)];
-			// Clear the previous selection, otherwise closing the search window
-			// without picking anything would re-select the last package.
-			SearchSelectedPackage = string.Empty;
-			searchSelection.ShowDialog();
-			if (SearchSelectedPackage != string.Empty)
+			// Closing the search window without picking anything returns null,
+			// so the previous selection can never be re-applied.
+			string? selected = _windows.ShowSearchSelection(Packages.Select(x => x.PackageId).ToList());
+			if (!string.IsNullOrEmpty(selected))
 			{
-				Libmiroppb.Log($"{SearchSelectedPackage} has been selected");
-				var temp = Packages.FirstOrDefault(x => x.PackageId == SearchSelectedPackage);
+				Libmiroppb.Log($"{selected} has been selected");
+				var temp = Packages.FirstOrDefault(x => x.PackageId == selected);
 				if (temp != null)
 					SelectedPackage = temp;
 				else
-					System.Windows.MessageBox.Show(Loc.Tr($"PAS4U.SearchSelectionWindow.PackageNotOnList", "This package isn't on the list"), "Selected package isn't on the list, and can't be displayed");
+					_dialogs.ShowMessage(Loc.Tr($"PAS4U.SearchSelectionWindow.PackageNotOnList", "This package isn't on the list"), "Selected package isn't on the list, and can't be displayed");
 			}
 		}
 
-		public static string SearchSelectedPackage = string.Empty;
-
 		private void ExecuteCheckUpdate()
 		{
-			AutoUpdater.Start(AppSettingsManager.UpdateUrl);
+			_updateService.CheckForUpdates();
+		}
+
+		/// <summary>Only shown when the application was started with Shift held.</summary>
+		public bool ShowRedownloadUpdate => _startupOptions.ShowSupportMenu;
+
+		private void ExecuteRedownloadUpdate()
+		{
+			_updateService.RedownloadCurrentUpdate();
 		}
 
         private void ExecuteClearSearch()
@@ -992,27 +979,25 @@ namespace PrintAndScan4Ukraine.ViewModel
 
         private void ExecuteShowFindRepeatingRecipients()
         {
-            FindRepeatingRecipientsWindow win = new(_packageDataProvider);
-            win.ShowDialog();
+            _windows.ShowFindRepeatingRecipients(_packageDataProvider);
         }
 
 		private void ExecuteShowEditPreviousShipment()
 		{
-			EditPreviousShipmentWindow shipmentWindow = new(this, _packageDataProvider);
-			shipmentWindow.ShowDialog();
+			_windows.ShowEditPreviousShipment(this, _packageDataProvider);
 			CompletePreviousCommand.RaiseCanExecuteChanged();
 			RaisePropertyChanged("EditingPreviousShipment");
         }
 
-		private async void ExecuteCompletePrevious()
-			=> await RunSafeAsync(CompletePreviousAsync, nameof(ExecuteCompletePrevious));
+		private Task ExecuteCompletePreviousAsync()
+			=> CompletePreviousAsync();
 
 		private async Task CompletePreviousAsync()
 		{
-			if (System.Windows.MessageBox.Show("Are you done with this shipment? This will clear the previous list of packages and load the current shipment. Make sure you have exported any work you want to keep before proceeding.", "Complete Previous Shipment", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+			if (!_dialogs.AskOkCancel("Are you done with this shipment? This will clear the previous list of packages and load the current shipment. Make sure you have exported any work you want to keep before proceeding.", "Complete Previous Shipment"))
                 return;
 			Libmiroppb.Log("Completing previous shipment");
-            if (System.Windows.MessageBox.Show("Do you want to re-export this shipment to an Excel file?", "Complete Previous Shipment", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK)
+            if (_dialogs.AskOkCancel("Do you want to re-export this shipment to an Excel file?", "Complete Previous Shipment"))
             {
 				Libmiroppb.Log("Exporting previous shipment before completing");
                 if (!await Export(Packages).ConfigureAwait(true))
@@ -1026,8 +1011,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		private void ExecuteShowVerifyPackages()
 		{
-            VerifyScanWindow2 verifyScanWindow = new(this);
-			verifyScanWindow.ShowDialog();
+            _windows.ShowVerifyPackages(this);
         }
     }
 }
