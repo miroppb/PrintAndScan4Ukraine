@@ -179,7 +179,12 @@ namespace PrintAndScan4Ukraine
 			ScanWindow? sw = Keyboard.FocusedElement as ScanWindow;
 			try
 			{
-				if (sw == null && lvi == null && !tb!.Name.Contains("Address") && !tb!.Name.Contains("PackageId") && !tb!.Name.Contains("Search") && !tb!.Name.Contains("TxtSenderName") && !tb!.Parent.ToString()!.Contains("DataGridCell"))
+				// Focus can be on a Button, ComboBox, menu item, ... not just the
+				// elements handled below. Never dereference tb without checking.
+				string tbName = tb?.Name ?? string.Empty;
+				string tbParent = tb?.Parent?.ToString() ?? string.Empty;
+
+				if (sw == null && lvi == null && !tbName.Contains("Address") && !tbName.Contains("PackageId") && !tbName.Contains("Search") && !tbName.Contains("TxtSenderName") && !tbParent.Contains("DataGridCell"))
 				{
 					if (e.Key == Key.Enter)
 					{
@@ -194,10 +199,13 @@ namespace PrintAndScan4Ukraine
 						}
 					}
 				}
-				else if (sw == null && lvi == null && tb!.Name.Contains("PackageId"))
+				else if (tb != null && tbName.Contains("PackageId"))
 				{
-					_viewModel.SelectedPackage.PackageIdValid = !Validation.GetHasError(TxtPackageIdEdit);
-					_viewModel.SaveCommand.RaiseCanExecuteChanged();
+					if (_viewModel.SelectedPackage != null)
+					{
+						_viewModel.SelectedPackage.PackageIdValid = !Validation.GetHasError(TxtPackageIdEdit);
+						_viewModel.SaveCommand.RaiseCanExecuteChanged();
+					}
                     if (e.Key == Key.Enter)
 					{
 						if (await _viewModel.Save())
@@ -207,7 +215,7 @@ namespace PrintAndScan4Ukraine
 						e.Handled = true;
 					}
 				}
-                else if (sw == null && lvi == null && tb!.Name.Contains("TxtSenderName"))
+                else if (tb != null && tbName.Contains("TxtSenderName"))
                 {
                     if (e.Key == Key.Enter)
                     {

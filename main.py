@@ -1056,6 +1056,7 @@ def get_user_ids_and_names(auth=Depends(verify_api_key)):
 @app.post("/update-packages", response_model=dict)
 def update_packages(packages: List[Package] = Body(...), auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:

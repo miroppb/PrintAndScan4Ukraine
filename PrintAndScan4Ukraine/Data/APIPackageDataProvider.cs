@@ -652,19 +652,50 @@ namespace PrintAndScan4Ukraine.Data
                     contents = JsonConvert.SerializeObject(p.Recipient_Contents),
                     delivery = p.Delivery,
                     removed = p.Removed
-                });
+                }).ToList();
 
-                var response = await _httpClient.PostAsJsonAsync("/update-packages", payload, cancellationToken).ConfigureAwait(false);
+                // The endpoint updates rows by id with the same values, so a
+                // retry after a dropped connection is safe (and necessary when
+                // the server committed but the response never arrived).
+                string payloadJson = JsonConvert.SerializeObject(payload);
+                const int maxAttempts = 3;
+                HttpResponseMessage? response = null;
 
-                if (!response.IsSuccessStatusCode)
+                for (int attempt = 1; attempt <= maxAttempts; attempt++)
                 {
-                    var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    Libmiroppb.Log($"Failed to update records: {response.StatusCode} - {error}");
-                    _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                    using var content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
+                    try
+                    {
+                        response = await _httpClient.PostAsync("/update-packages", content, cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+                    catch (HttpRequestException ex) when (attempt < maxAttempts && !cancellationToken.IsCancellationRequested)
+                    {
+                        Libmiroppb.Log($"Updating packages failed (attempt {attempt}/{maxAttempts}): {ex.Message}", Libmiroppb.LogType.Error);
+                        await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                if (response == null)
                     return false;
+
+                using (response)
+                {
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                        Libmiroppb.Log($"Failed to update records: {response.StatusCode} - {error}");
+                        _dialogs.ShowError($"{Loc.Tr("PAS4U.MainWindow.Offline", "There is no connection")}");
+                        return false;
+                    }
                 }
 
                 return true;
+            }
+            catch (OperationCanceledException)
+            {
+                // The window is closing; the packages stay marked as modified.
+                return false;
             }
             catch (Exception ex)
             {

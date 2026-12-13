@@ -1,3 +1,10 @@
+v. 1.8.2.6
+
+- Fix a null reference when a key is pressed while focus is on a non-input control in the Scan window
+- Retry package saves after a dropped connection instead of leaving the attempt failed
+- Treat a cancelled save as a non-error instead of showing the offline dialog
+- Fix the server update handler masking database connection errors
+
 v. 1.8.2.5
 
 - Show the running version in the Print/Scan window title bar
