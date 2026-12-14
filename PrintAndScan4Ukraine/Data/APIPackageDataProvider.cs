@@ -197,13 +197,15 @@ namespace PrintAndScan4Ukraine.Data
             return statuses;
         }
 
-        public async Task<IEnumerable<Package>?> GetByNameAsync(string senderName, bool senderOnly = true, bool useArchive = false, CancellationToken cancellationToken = default)
+        public async Task<IEnumerable<Package>?> GetByNameAsync(string senderName, bool senderOnly = true, bool useArchive = false, bool latestPerRecipient = false, string? excludePackageId = null, CancellationToken cancellationToken = default)
         {
             var payload = new
             {
                 sender_name = senderName,
                 sender_only = senderOnly,
-                use_archive = useArchive
+                use_archive = useArchive,
+                latest_per_recipient = latestPerRecipient,
+                exclude_package_id = excludePackageId
             };
 
             try

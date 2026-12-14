@@ -366,6 +366,12 @@ class NameSearchRequest(BaseModel):
     sender_name: str
     use_archive: bool = False
     sender_only: bool = False
+    # History only needs the newest shipment per receiver; Search needs all.
+    latest_per_recipient: bool = False
+    # The package being viewed is not part of its own history. Excluding it
+    # before collapsing matters: otherwise the newest row for a receiver can
+    # be removed afterwards and the whole receiver disappears.
+    exclude_package_id: Optional[str] = None
     
 class PackageIdRequest(BaseModel):
     packageid: str
@@ -535,6 +541,54 @@ def heartbeat(request: HeartbeatRequest, auth=Depends(verify_api_key)):
 
 _common_package_columns = None
 _common_package_columns_lock = threading.Lock()
+
+
+def collapse_latest_per_recipient(packages: List[dict]) -> List[dict]:
+    """Keep only the newest shipment per receiver for the History window.
+
+    History is opened for a sender, and a sender that ships to the same
+    receiver many times otherwise floods the client with near-identical rows.
+    Receiver identity is address + phone + name (trimmed, case-insensitive).
+    Rows without an address and a phone are never merged, since an empty
+    receiver would collapse unrelated packages. Each kept row carries
+    ``shipment_count`` so the UI can show how many shipments it represents.
+    """
+    def receiver_key(package: dict):
+        address = (package.get("recipient_address") or "").strip().casefold()
+        phone = (package.get("recipient_phone") or "").strip()
+        name = (package.get("recipient_name") or "").strip().casefold()
+        if not address and not phone:
+            return None
+        return (address, phone, name)
+
+    newest = {}
+    counts = {}
+    unmerged = []
+
+    for package in packages:
+        key = receiver_key(package)
+        if key is None:
+            unmerged.append(package)
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        current = newest.get(key)
+        if current is None or (package.get("id") or 0) > (current.get("id") or 0):
+            newest[key] = package
+
+    result = []
+    for key, package in newest.items():
+        package = dict(package)
+        package["shipment_count"] = counts[key]
+        result.append(package)
+
+    for package in unmerged:
+        package = dict(package)
+        package["shipment_count"] = 1
+        result.append(package)
+
+    # Newest first, so the row kept for a receiver is the one shown on top.
+    result.sort(key=lambda p: p.get("id") or 0, reverse=True)
+    return result
 
 
 def get_common_package_columns(cursor) -> str:
@@ -940,7 +994,12 @@ def get_packages_by_sender(
 
                 cursor.execute(sql, params)
 
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if request.exclude_package_id:
+                rows = [r for r in rows if r.get("packageid") != request.exclude_package_id]
+            if request.latest_per_recipient:
+                rows = collapse_latest_per_recipient(rows)
+            return rows
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

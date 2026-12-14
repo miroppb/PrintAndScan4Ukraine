@@ -197,13 +197,13 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
-		public async Task<List<Package>?> LoadByNameAsync(string SenderName, bool senderOnly = true, bool useArchive = false)
+		public async Task<List<Package>?> LoadByNameAsync(string SenderName, bool senderOnly = true, bool useArchive = false, bool latestPerRecipient = false, string? excludePackageId = null)
 		{
 			if (IsOnline)
 			{
 				List<Package> ListOfPackages = new List<Package>();
 
-				var packages = await _packageDataProvider.GetByNameAsync(SenderName, senderOnly, useArchive, LifetimeToken).ConfigureAwait(true);
+				var packages = await _packageDataProvider.GetByNameAsync(SenderName, senderOnly, useArchive, latestPerRecipient, excludePackageId, LifetimeToken).ConfigureAwait(true);
 				if (packages != null)
 					packages.ToList().ForEach(ListOfPackages.Add);
 
@@ -423,12 +423,19 @@ namespace PrintAndScan4Ukraine.ViewModel
 			if (SelectedPackage.Sender_Name == string.Empty)
 				return;
 
-			List<Package>? PreviousPackages = await LoadByNameAsync(SelectedPackage.Sender_Name!).ConfigureAwait(true);
+			// One row per receiver keeps the History window and the response
+			// small for senders that ship to the same address many times. The
+			// current package is excluded before collapsing, so the newest row
+			// for a receiver is never dropped after the fact.
+			List<Package>? PreviousPackages = await LoadByNameAsync(
+				SelectedPackage.Sender_Name!,
+				latestPerRecipient: true,
+				excludePackageId: SelectedPackage.PackageId).ConfigureAwait(true);
 			Libmiroppb.Log($"Showing history for package {SelectedPackage.PackageId}: {PreviousPackages?.Count ?? 0} previous package(s)");
 
 			Package? selected = _windows.ShowHistory(
 				SelectedPackage.Sender_Name!,
-				PreviousPackages?.Where(x => x.PackageId != SelectedPackage.PackageId).ToList());
+				PreviousPackages);
 
 			if (selected != null)
 			{

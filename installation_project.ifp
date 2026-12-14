@@ -1,12 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
-
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <InstallForgeProject>
-  <Metadata productVersion="1.6.1" projectFileVersion="2.0"/>
+  <Metadata productVersion="1.6.1" projectFileVersion="2.0" />
   <ProductInformation>
     <Name>Print And Scan 4 Ukraine</Name>
-    <Version>1.8.2.6</Version>
+    <Version>1.8.2.7</Version>
     <CompanyName>Miro Shtyba</CompanyName>
-    <WebURI/>
+    <WebURI />
   </ProductInformation>
   <InstallerConfiguration>
     <Prerequisites>
@@ -26,12 +25,12 @@
       </OperatingSystem>
     </Prerequisites>
     <UserInterface>
-      <WizardImage filePath="&lt;main&gt;"/>
-      <HeaderImage filePath="&lt;main&gt;"/>
-      <Label isEnabled="true"/>
-      <VisualStyle isEnabled="true"/>
+      <WizardImage filePath="&lt;main&gt;" />
+      <HeaderImage filePath="&lt;main&gt;" />
+      <Label isEnabled="true" />
+      <VisualStyle isEnabled="true" />
     </UserInterface>
-    <InstallationFiles defaultInstallationPath="&lt;ProgramFilesX64&gt;\&lt;Company&gt;\&lt;AppName&gt;\" isDefaultInstallationPathAlterable ="true">
+    <InstallationFiles defaultInstallationPath="&lt;ProgramFilesX64&gt;\&lt;Company&gt;\&lt;AppName&gt;\" isDefaultInstallationPathAlterable="true">
       <InstallationFile size="N/A" type="[Folder]">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\Language\</InstallationFile>
       <InstallationFile size="N/A" type="ico">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\barcode.ico</InstallationFile>
       <InstallationFile size="N/A" type="config">C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\PrintAndScan4Ukraine\bin\Release\net10.0-windows7.0\win-x64\publish\appsettings.json</InstallationFile>
@@ -43,30 +42,30 @@
       <Language>English</Language>
       <Language>Pу́сский</Language>
     </Languages>
-    <Variables/>
-    <Commands/>
-    <Registry/>
+    <Variables />
+    <Commands />
+    <Registry />
     <Shortcuts defaultPath="&lt;AppName&gt;\" isDefaultPathAlterable="false" isCreateStartmenuShortcutsForAllUsers="false" isCreateDesktopShortcutsForAllUsers="false">
-      <Shortcut destination="Desktop" name="PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0"/>
-      <Shortcut destination="Startmenu" name="PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0"/>
-      <Shortcut destination="Startmenu" name="Uninstall PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\Uninstall.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0"/>
+      <Shortcut destination="Desktop" name="PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0" />
+      <Shortcut destination="Startmenu" name="PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0" />
+      <Shortcut destination="Startmenu" name="Uninstall PrintAndScan 4 Ukraine" targetFile="&lt;InstallPath&gt;\Uninstall.exe" commandLineArguments="" iconFilePath="&lt;InstallPath&gt;\barcode.ico" iconIndex="0" />
     </Shortcuts>
-    <Serials isDialogEnabled="false" count="1000" mask ="#####-#####-#####-#####"/>
+    <Serials isDialogEnabled="false" count="1000" mask="#####-#####-#####-#####" />
     <SplashScreen isDialogEnabled="false" delayTime="2">
-      <Image filePath=""/>
-      <Sound isEnabled="false" filePath=""/>
+      <Image filePath="" />
+      <Sound isEnabled="false" filePath="" />
     </SplashScreen>
     <License isDialogEnabled="false">
       <Data>e1xydGYxXGFuc2lcYW5zaWNwZzEyNTJcZGVmZjBcbm91aWNvbXBhdFxkZWZsYW5nMTAzM3tcZm9udHRibHtcZjBcZm5pbFxmY2hhcnNldDAgQXJpYWw7fX0NCntcKlxnZW5lcmF0b3IgUmljaGVkMjAgMTAuMC4yNjEwMH1cdmlld2tpbmQ0XHVjMSANClxwYXJkXGZzMjBccGFyDQp9DQoA</Data>
     </License>
     <Finish isRebootMachineEnabled="false">
-      <Program executableFilePath="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" isLaunchEnabled="true" arguments=""/>
+      <Program executableFilePath="&lt;InstallPath&gt;\PrintAndScan4Ukraine.exe" isLaunchEnabled="true" arguments="" />
     </Finish>
   </InstallerConfiguration>
   <UninstallerConfiguration isPackaged="false">
     <UninstallerExecutableFileName>Uninstall</UninstallerExecutableFileName>
     <OpenWebURIAfterUninstallation isEnabled="false">https://</OpenWebURIAfterUninstallation>
-    <CustomDisplayIcon isEnabled="false" iconFilePath="&lt;InstallPath&gt;\"/>
+    <CustomDisplayIcon isEnabled="false" iconFilePath="&lt;InstallPath&gt;\" />
   </UninstallerConfiguration>
   <VisualUpdateConfiguration isPackaged="false">
     <ProductName>&lt;AppName&gt;</ProductName>
@@ -78,14 +77,14 @@
       <SecondMirrorURI>http://</SecondMirrorURI>
     </UpdateScriptURIs>
     <updateExecutableFileName>Update</updateExecutableFileName>
-    <proEditionLicenseKey/>
-    <Program executableFilePath="" isLaunchEnabled="false" isTerminationEnabled="false"/>
+    <proEditionLicenseKey />
+    <Program executableFilePath="" isLaunchEnabled="false" isTerminationEnabled="false" />
   </VisualUpdateConfiguration>
   <BuildConfiguration>
     <SetupFilePath>Z:\web\PrintAndScan4Ukraine\PAS4U.exe</SetupFilePath>
     <SetupIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</SetupIconPath>
     <UninstallerIconPath>C:\Users\miro\Nextcloud\projects\PrintAndScan4Ukraine\barcode.ico</UninstallerIconPath>
-    <Compression method="0" level="2"/>
-    <CodeSigning isEnabled="false" signToolCommandLine="/n &quot;Subject&quot; /tr http://timestamp.digicert.com /td sha256 /fd sha256 &quot;&lt;ExecutableFilePath&gt;&quot;"/>
+    <Compression method="0" level="2" />
+    <CodeSigning isEnabled="false" signToolCommandLine="/n &quot;Subject&quot; /tr http://timestamp.digicert.com /td sha256 /fd sha256 &quot;&lt;ExecutableFilePath&gt;&quot;" />
   </BuildConfiguration>
 </InstallForgeProject>

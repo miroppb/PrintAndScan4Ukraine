@@ -11,6 +11,9 @@
         Background="{StaticResource PageBackground}"
         WindowStartupLocation="CenterScreen"
         Icon="/barcode.png">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+    </Window.Resources>
     <Grid FocusManager.FocusedElement="{Binding ElementName=TxtSearch}">
         <!-- MAIN CARD -->
         <Border Style="{StaticResource Card}"
@@ -230,6 +233,18 @@
                                                FontSize="12"
                                                Foreground="#6B7280"
                                                Margin="8 0 0 0"/>
+                                    <Border Background="#EFF6FF"
+                                            CornerRadius="8"
+                                            Padding="6 1"
+                                            Margin="8 0 0 0"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding HasMultipleShipments, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            ToolTip="Only the latest shipment to this receiver is shown.">
+                                        <TextBlock Text="{Binding ShipmentCount, StringFormat=×{0}}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#1D4ED8"/>
+                                    </Border>
                                 </StackPanel>
 
                                 <!-- RECIPIENT ADDRESS -->

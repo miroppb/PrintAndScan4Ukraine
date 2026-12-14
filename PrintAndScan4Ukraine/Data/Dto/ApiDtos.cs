@@ -25,6 +25,13 @@ namespace PrintAndScan4Ukraine.Data.Dto
         public string? Contents { get; set; }
         public bool Delivery { get; set; }
         public bool Removed { get; set; }
+
+        /// <summary>
+        /// Number of shipments this row represents when History asks the server
+        /// to collapse duplicates. Older servers omit it, so default to one.
+        /// </summary>
+        [JsonProperty("shipment_count")]
+        public int ShipmentCount { get; set; } = 1;
     }
 
     public sealed class ContentsDto

@@ -155,7 +155,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 					Libmiroppb.Log($"Searching by Sender: {searchValue}");
 					TopText = string.Format(Loc.Tr("PAS4U.SearchWindow.TopTextSender", "Search Results for Sender: {0}"), searchValue);
 
-					var temp_packages = await _provider.GetByNameAsync(searchValue, false, ArchiveChecked, token);
+					var temp_packages = await _provider.GetByNameAsync(searchValue, false, ArchiveChecked, false, null, token);
 					if (temp_packages != null && temp_packages.Any())
 					{
 						var statuses = await _provider.GetAllStatuses(temp_packages.Select(x => x.PackageId).ToList(), ArchiveChecked, token);

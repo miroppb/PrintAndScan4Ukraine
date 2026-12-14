@@ -1,3 +1,9 @@
+v. 1.8.2.7
+
+- History shows one row per receiver (the newest shipment) with a ×N badge instead of every past shipment to the same address
+- Receiver matching uses address, phone and recipient name, ignoring case and surrounding spaces
+- Search still returns every matching package; only History collapses duplicates
+
 v. 1.8.2.6
 
 - Fix a null reference when a key is pressed while focus is on a non-input control in the Scan window

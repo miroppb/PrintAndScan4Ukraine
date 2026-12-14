@@ -58,6 +58,7 @@ namespace PrintAndScan4Ukraine.Data
             Value = dto.Value,
             Delivery = dto.Delivery,
             Removed = dto.Removed,
+            ShipmentCount = dto.ShipmentCount,
             Recipient_Contents = ParseContents(dto.Contents)
         };
 

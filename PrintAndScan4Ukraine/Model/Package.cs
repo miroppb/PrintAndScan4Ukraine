@@ -248,6 +248,14 @@ namespace PrintAndScan4Ukraine.Model
 
         public bool Removed { get; set; } = false;
 
+        // How many shipments to this receiver this History row stands for.
+        // Set by the server when it collapses duplicates; never saved.
+        [JsonIgnore]
+        public int ShipmentCount { get; set; } = 1;
+
+        [JsonIgnore]
+        public bool HasMultipleShipments => ShipmentCount > 1;
+
         public bool Modified { get; internal set; } = false;
 
         public bool PackageIDModified { get; internal set; } = false;
