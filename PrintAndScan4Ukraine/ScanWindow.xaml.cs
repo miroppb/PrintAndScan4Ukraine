@@ -191,7 +191,7 @@ namespace PrintAndScan4Ukraine
 						//lets attempt to save current package before creating new one, if there is a problem with saving, we dont want to lose data by creating new package
 						if (_viewModel.SelectedPackage != null)
 						{
-							if (await _viewModel.Save())
+							if (await _viewModel.RunWithSpinnerResultAsync("Saving...", _viewModel.Save))
 							{
 								_viewModel.AddNewCommand.Execute(null);
 								e.Handled = true;
@@ -208,7 +208,7 @@ namespace PrintAndScan4Ukraine
 					}
                     if (e.Key == Key.Enter)
 					{
-						if (await _viewModel.Save())
+						if (await _viewModel.RunWithSpinnerResultAsync("Saving...", _viewModel.Save))
 							MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.PackageSaved", "Package has been saved manually")}", "");
 						else
 							MessageBox.Show($"{Loc.Tr("PAS4U.MainWindow.PackageNotSaved", "Error saving package. Please check the package details and try again.")}", "");

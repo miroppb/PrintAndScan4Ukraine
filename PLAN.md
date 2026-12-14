@@ -1,7 +1,7 @@
 # Improvement Plan
 
 Last updated: 2026-12-09
-Current version: 1.8.2.7
+Current version: 1.8.2.8
 
 This plan keeps the current stack: WPF + MVVM on the client, FastAPI + MariaDB on the server. Phases are ordered by risk and value, and each one can ship independently.
 

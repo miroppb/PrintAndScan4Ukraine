@@ -4,6 +4,7 @@
 	xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
 	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
 	xmlns:local="clr-namespace:PrintAndScan4Ukraine"
+	xmlns:controls="clr-namespace:PrintAndScan4Ukraine.Controls"
         mc:Ignorable="d"
         Title="{Tr 'PAS4U.ScanDeliveredWindow.Title', DefaultText='Scan Delivered Window'}"
         Height="400" Width="500"
@@ -74,5 +75,6 @@
                         Width="160"/>
             </StackPanel>
         </Border>
+        <controls:LoadingOverlay/>
     </Grid>
 </Window>

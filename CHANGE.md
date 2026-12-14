@@ -1,3 +1,8 @@
+v. 1.8.2.8
+
+- Show a loading spinner while History is queried, while Enter saves a package, and on the Scan New/Shipped/Arrived/Delivered windows
+- Autosave keeps running in the background without the spinner, so it never blocks input
+
 v. 1.8.2.7
 
 - History shows one row per receiver (the newest shipment) with a ×N badge instead of every past shipment to the same address

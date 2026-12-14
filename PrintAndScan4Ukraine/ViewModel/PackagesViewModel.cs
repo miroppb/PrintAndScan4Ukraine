@@ -420,6 +420,58 @@ namespace PrintAndScan4Ukraine.ViewModel
 			}
 		}
 
+		// Nested/overlapping user actions share one overlay. The counter keeps
+		// the first operation from hiding it while a later one is still running.
+		private int _spinnerDepth;
+
+		private void ShowSpinner(string text)
+		{
+			_spinnerDepth++;
+			LoadingText = text;
+			SpinnerVisible = Visibility.Visible;
+		}
+
+		private void HideSpinner()
+		{
+			if (--_spinnerDepth > 0)
+				return;
+
+			_spinnerDepth = 0;
+			SpinnerVisible = Visibility.Collapsed;
+			LoadingText = string.Empty;
+		}
+
+		/// <summary>
+		/// Shows the blocking overlay while a user-initiated operation runs.
+		/// Background work (autosave, package refresh) must call the plain
+		/// methods instead, so it never steals input.
+		/// </summary>
+		public async Task RunWithSpinnerAsync(string text, Func<Task> operation)
+		{
+			ShowSpinner(text);
+			try
+			{
+				await operation().ConfigureAwait(true);
+			}
+			finally
+			{
+				HideSpinner();
+			}
+		}
+
+		public async Task<T> RunWithSpinnerResultAsync<T>(string text, Func<Task<T>> operation)
+		{
+			ShowSpinner(text);
+			try
+			{
+				return await operation().ConfigureAwait(true);
+			}
+			finally
+			{
+				HideSpinner();
+			}
+		}
+
 		private bool _ExportButtonEnabled = false;
 
 		public bool ExportButtonEnabled

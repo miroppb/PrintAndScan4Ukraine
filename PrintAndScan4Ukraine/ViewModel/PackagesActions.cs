@@ -427,10 +427,12 @@ namespace PrintAndScan4Ukraine.ViewModel
 			// small for senders that ship to the same address many times. The
 			// current package is excluded before collapsing, so the newest row
 			// for a receiver is never dropped after the fact.
-			List<Package>? PreviousPackages = await LoadByNameAsync(
-				SelectedPackage.Sender_Name!,
-				latestPerRecipient: true,
-				excludePackageId: SelectedPackage.PackageId).ConfigureAwait(true);
+			List<Package>? PreviousPackages = await RunWithSpinnerResultAsync(
+				"Loading history...",
+				() => LoadByNameAsync(
+					SelectedPackage.Sender_Name!,
+					latestPerRecipient: true,
+					excludePackageId: SelectedPackage.PackageId)).ConfigureAwait(true);
 			Libmiroppb.Log($"Showing history for package {SelectedPackage.PackageId}: {PreviousPackages?.Count ?? 0} previous package(s)");
 
 			Package? selected = _windows.ShowHistory(
@@ -557,7 +559,10 @@ namespace PrintAndScan4Ukraine.ViewModel
 		private Task ExecuteDoneAsync(object? FromWhere)
 			=> DoneAsync(FromWhere);
 
-		private async Task DoneAsync(object? FromWhere)
+		private Task DoneAsync(object? FromWhere)
+			=> RunWithSpinnerAsync("Please wait...", () => DoneCoreAsync(FromWhere));
+
+		private async Task DoneCoreAsync(object? FromWhere)
 		{
 			int status = 1;
 			switch (FromWhere?.ToString())
@@ -839,7 +844,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 				string latestBarcode = BarCode.Split(',').ToList().SkipLast(1).Last();
 				if (latestBarcode != string.Empty)
 				{
-					await ValidateAndInsertBarcode(latestBarcode).ConfigureAwait(true);
+					await RunWithSpinnerAsync("Checking barcode...", () => ValidateAndInsertBarcode(latestBarcode)).ConfigureAwait(true);
 					if (!string.IsNullOrEmpty(BarCodeThatWasSet))
 						barCodes.Add(latestBarcode);
 					AddMultipleText = $"{Loc.Tr("PAS4U.ScanNewWindow.TopTextMultiple", "Scan Multiple Barcodes to Add")}: {barCodes.Count}";
@@ -858,7 +863,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 				BarCode = BarCode.Replace("\0", "").Trim();
 				if (BarCode != string.Empty) //make sure that the barcode is an actual alphanumeric string
 				{
-					await ValidateAndInsertBarcode(BarCode).ConfigureAwait(true);
+					await RunWithSpinnerAsync("Checking barcode...", () => ValidateAndInsertBarcode(BarCode)).ConfigureAwait(true);
 				}
 
 				BarCode = string.Empty;

@@ -6,10 +6,10 @@
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>barcode.ico</ApplicationIcon>
-    <AssemblyVersion>1.8.2.7</AssemblyVersion>
-    <FileVersion>1.8.2.7</FileVersion>
-    <InformationalVersion>1.8.2.7</InformationalVersion>
-    <Version>1.8.2.7</Version>
+    <AssemblyVersion>1.8.2.8</AssemblyVersion>
+    <FileVersion>1.8.2.8</FileVersion>
+    <InformationalVersion>1.8.2.8</InformationalVersion>
+    <Version>1.8.2.8</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
