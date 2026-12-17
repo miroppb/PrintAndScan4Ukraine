@@ -72,8 +72,20 @@ namespace PrintAndScan4Ukraine
 
         private void _viewModel_HistoryShown(object? sender, EventArgs e)
         {
-            TxtSenderName.Focus();
-			TxtSenderName.CaretIndex = TxtSenderName.Text.Length;
+            try
+            {
+                // The history flow is asynchronous: never pull focus away from
+                // a field the user has already moved to (e.g. phone or address).
+                if (Keyboard.FocusedElement is TextBox focused && focused != TxtSenderName)
+                    return;
+
+                TxtSenderName.Focus();
+                TxtSenderName.CaretIndex = TxtSenderName.Text.Length;
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception restoring focus after history");
+            }
         }
 
         private void ViewModel_ScrollListBox(object? sender, EventArgs e)

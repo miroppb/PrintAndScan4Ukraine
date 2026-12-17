@@ -1,3 +1,13 @@
+v. 1.8.2.9
+
+- Fix focus jumping back to the sender name after reusing a package from History
+- Retry idempotent API reads after a dropped keep-alive connection
+- Server: require device-bound sessions; legacy API keys are no longer accepted
+- Server: add an admin device-reset endpoint, rate-limit logins, and cap request size
+- Server: return generic errors instead of database details and initialize connections safely
+- Server: use the connection pool for exports, add versioned migrations with performance indexes, and cache successful auth lookups
+- Add server tests (pytest) and ruff linting
+
 v. 1.8.2.8
 
 - Show a loading spinner while History is queried, while Enter saves a package, and on the Scan New/Shipped/Arrived/Delivered windows

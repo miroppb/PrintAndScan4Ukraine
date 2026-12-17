@@ -1,4 +1,5 @@
-﻿using PrintAndScan4Ukraine.Model;
+﻿using Moq;
+using PrintAndScan4Ukraine.Model;
 using PrintAndScan4Ukraine.Services;
 using System.Collections.ObjectModel;
 using System.Net;
@@ -278,7 +279,8 @@ namespace PrintAndScan4Ukraine.Data.Tests
 
         private static PrintAndScan4Ukraine.ViewModel.PackagesViewModel CreateViewModel(
             IPackageDataProvider provider,
-            StartupOptions? startupOptions = null)
+            StartupOptions? startupOptions = null,
+            IWindowService? windowService = null)
         {
             var userContext = new UserContext();
             userContext.Set(new Users());
@@ -286,7 +288,7 @@ namespace PrintAndScan4Ukraine.Data.Tests
                 provider,
                 userContext,
                 NullDialogService.Instance,
-                new Moq.Mock<IWindowService>().Object,
+                windowService ?? new Moq.Mock<IWindowService>().Object,
                 SystemClock.Instance,
                 new Moq.Mock<IFileService>().Object,
                 new Moq.Mock<IUpdateService>().Object,
@@ -301,6 +303,44 @@ namespace PrintAndScan4Ukraine.Data.Tests
 
             Assert.IsFalse(CreateViewModel(provider).ShowRedownloadUpdate);
             Assert.IsTrue(CreateViewModel(provider, new StartupOptions { ShowSupportMenu = true }).ShowRedownloadUpdate);
+        }
+
+        [TestMethod]
+        public async Task HistoryShown_FiresBeforeTheSaveCompletes()
+        {
+            var saveStarted = new TaskCompletionSource();
+            var saveGate = new TaskCompletionSource<bool>();
+
+            var provider = new Moq.Mock<IPackageDataProvider>();
+            provider.Setup(p => p.GetByNameAsync(
+                    Moq.It.IsAny<string>(), Moq.It.IsAny<bool>(), Moq.It.IsAny<bool>(),
+                    Moq.It.IsAny<bool>(), Moq.It.IsAny<string>(), Moq.It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<Package>());
+            provider.Setup(p => p.UpdateRecords(
+                    Moq.It.IsAny<List<Package>>(), Moq.It.IsAny<int>(), Moq.It.IsAny<CancellationToken>()))
+                .Returns(() =>
+                {
+                    saveStarted.TrySetResult();
+                    return saveGate.Task;
+                });
+
+            var windows = new Moq.Mock<IWindowService>();
+            windows.Setup(w => w.ShowHistory(Moq.It.IsAny<string>(), Moq.It.IsAny<IReadOnlyList<Package>?>()))
+                .Returns(new Package { PackageId = "cv2", Sender_Name = "Sender", Recipient_Phone = "123" });
+
+            var vm = CreateViewModel(provider.Object, windowService: windows.Object);
+            vm.SelectedPackage = new Package { Id = 1, PackageId = "cv1", Sender_Name = "Sender" };
+
+            bool historyShown = false;
+            vm.HistoryShown += (_, _) => historyShown = true;
+
+            var run = vm.ShowHistoryCommand.ExecuteAsync();
+
+            await saveStarted.Task;
+            Assert.IsTrue(historyShown, "Focus restoration must not wait for the network save.");
+
+            saveGate.SetResult(true);
+            await run;
         }
 
         [TestMethod]

@@ -39,6 +39,29 @@ namespace PrintAndScan4Ukraine.Data
             _dialogs = dialogService ?? NullDialogService.Instance;
         }
 
+        /// <summary>
+        /// GET with a short retry for dropped keep-alive connections. A stale
+        /// pooled connection surfaces as HttpRequestException ("existing
+        /// connection was forcibly closed"); the failed socket is discarded, so
+        /// the next attempt opens a fresh one. Only use this for idempotent
+        /// requests.
+        /// </summary>
+        private async Task<HttpResponseMessage> GetWithRetryAsync(string url, CancellationToken cancellationToken, int maxAttempts = 3)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+                }
+                catch (HttpRequestException ex) when (attempt < maxAttempts && !cancellationToken.IsCancellationRequested)
+                {
+                    Libmiroppb.Log($"GET {url} failed (attempt {attempt}/{maxAttempts}): {ex.Message}", Libmiroppb.LogType.Error);
+                    await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
         public async Task<IEnumerable<MissingPackages>> FindMissingPackages(List<string> barcodesNotInPackages, CancellationToken cancellationToken = default)
         {
             var requestBody = new { barcodes = barcodesNotInPackages };
@@ -63,7 +86,7 @@ namespace PrintAndScan4Ukraine.Data
             IEnumerable<Package> packages = [];
             try
             {
-                var response = await _httpClient.GetAsync("/packages", cancellationToken).ConfigureAwait(false);
+                var response = await GetWithRetryAsync("/packages", cancellationToken).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
                 {
@@ -96,7 +119,7 @@ namespace PrintAndScan4Ukraine.Data
                 if (!string.IsNullOrWhiteSpace(cursor))
                     url += $"&cursor={Uri.EscapeDataString(cursor)}";
 
-                var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+                var response = await GetWithRetryAsync(url, cancellationToken).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     string error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -306,7 +329,7 @@ namespace PrintAndScan4Ukraine.Data
         {
             try
             {
-                var response = await _httpClient.GetAsync("/server-date", cancellationToken).ConfigureAwait(false);
+                var response = await GetWithRetryAsync("/server-date", cancellationToken).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
                 {
@@ -336,7 +359,7 @@ namespace PrintAndScan4Ukraine.Data
         {
             try
             {
-                var response = await _httpClient.GetAsync("/server-date", cancellationToken).ConfigureAwait(false);
+                var response = await GetWithRetryAsync("/server-date", cancellationToken).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -373,7 +396,7 @@ namespace PrintAndScan4Ukraine.Data
             IEnumerable<Package_Status>? statuses = [];
             try
             {
-                var response = await _httpClient.GetAsync($"/package-status?packageid={Uri.EscapeDataString(packageid)}", cancellationToken).ConfigureAwait(false);
+                var response = await GetWithRetryAsync($"/package-status?packageid={Uri.EscapeDataString(packageid)}", cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
                     string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -396,7 +419,7 @@ namespace PrintAndScan4Ukraine.Data
 
         public async Task<IEnumerable<Users>> GetUserIDsAndNames(CancellationToken cancellationToken = default)
         {
-            var response = await _httpClient.GetAsync("/user-ids-and-names", cancellationToken).ConfigureAwait(false);
+            var response = await GetWithRetryAsync("/user-ids-and-names", cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -750,7 +773,7 @@ namespace PrintAndScan4Ukraine.Data
 
             try
             {
-                var response = await _httpClient.GetAsync($"/package-exists?packageid={Uri.EscapeDataString(packageid)}", cancellationToken).ConfigureAwait(false);
+                var response = await GetWithRetryAsync($"/package-exists?packageid={Uri.EscapeDataString(packageid)}", cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
                     string content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -798,7 +821,7 @@ namespace PrintAndScan4Ukraine.Data
 
         public async Task<IEnumerable<Export>> FindRecentExports(CancellationToken cancellationToken = default)
         {
-            var response = await _httpClient.GetAsync("/uploaded-exports", cancellationToken).ConfigureAwait(false);
+            var response = await GetWithRetryAsync("/uploaded-exports", cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -814,7 +837,7 @@ namespace PrintAndScan4Ukraine.Data
 
         public async Task<Export> DownloadExportAsync(int id, CancellationToken cancellationToken = default)
         {
-            var response = await _httpClient.GetAsync($"/export/{id}", cancellationToken).ConfigureAwait(false);
+            var response = await GetWithRetryAsync($"/export/{id}", cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {

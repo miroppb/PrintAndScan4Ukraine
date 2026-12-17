@@ -1,30 +1,39 @@
-import os
-import threading
-import queue
-import hashlib
-import secrets
-from contextlib import contextmanager
-from datetime import datetime, timezone, timedelta
-import json
 import base64
-import traceback
+import hashlib
+import logging
+import os
+import queue
+import secrets
+import sys
+import threading
 import time
+import traceback
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query, UploadFile, File, Request
-from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, Field
 import pymysql
 import pymysql.cursors
 from dotenv import load_dotenv
-from typing import Optional, List, Dict, Any
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from pymysql.err import OperationalError
 
 load_dotenv()
+
+logger = logging.getLogger("pas4u.api")
 
 # --- CONFIGURATION ---
 #https://generate-random.org/api-key-generator?count=1&length=128&type=mixed-numbers&prefix=
 
-DEV_API_KEY = os.getenv("DEV_API_KEY")
+# Admin key protects maintenance endpoints such as device resets.
+ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 SESSION_TTL_SECONDS = int(os.getenv("SESSION_TTL_SECONDS", 8 * 3600))
+MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", 32 * 1024 * 1024))
+# How long a successful bearer-token lookup is cached. Keeps a burst of
+# requests (autosave, status lookups) from hitting the database every time.
+AUTH_CACHE_SECONDS = int(os.getenv("AUTH_CACHE_SECONDS", 15))
 
 DB_CONFIG_DEV = {
     "host": os.getenv("DB_DEV_HOST"),
@@ -41,6 +50,88 @@ DB_CONFIG_PROD = {
     "database": os.getenv("DB_PROD_DATABASE"),
     "port": int(os.getenv("DB_PROD_PORT", 3306))
 }
+
+# --- SHARED HELPERS ---
+
+def server_error(exc: Exception) -> HTTPException:
+    """Log the real exception and return a generic 500 for the client.
+
+    Called from an ``except`` block so the traceback is included in the log
+    while stack traces and database details never reach the client.
+    """
+    context = sys._getframe(1).f_code.co_name
+    logger.exception("Unhandled error in %s", context)
+    return HTTPException(status_code=500, detail="Internal server error")
+
+
+class TtlCache:
+    """Small thread-safe cache with per-entry expiry."""
+
+    def __init__(self, ttl_seconds: int, max_entries: int = 2048):
+        self._ttl = ttl_seconds
+        self._max_entries = max_entries
+        self._items: Dict[str, tuple[Any, float]] = {}
+        self._lock = threading.Lock()
+
+    def get(self, key: str):
+        now = time.monotonic()
+        with self._lock:
+            entry = self._items.get(key)
+            if entry is None:
+                return None
+            value, expires = entry
+            if expires <= now:
+                self._items.pop(key, None)
+                return None
+            return value
+
+    def set(self, key: str, value: Any, ttl_seconds: Optional[int] = None):
+        now = time.monotonic()
+        with self._lock:
+            if len(self._items) >= self._max_entries:
+                # Drop expired entries, then the oldest one if still full.
+                for k in [k for k, (_, exp) in self._items.items() if exp <= now]:
+                    self._items.pop(k, None)
+                if len(self._items) >= self._max_entries:
+                    oldest = min(self._items, key=lambda k: self._items[k][1])
+                    self._items.pop(oldest, None)
+            self._items[key] = (value, now + (ttl_seconds if ttl_seconds is not None else self._ttl))
+
+    def clear(self):
+        with self._lock:
+            self._items.clear()
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-process rate limiter (single server process)."""
+
+    def __init__(self, limit: int, window_seconds: int):
+        self._limit = limit
+        self._window = window_seconds
+        self._hits: Dict[str, list] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        cutoff = now - self._window
+        with self._lock:
+            hits = [h for h in self._hits.get(key, []) if h > cutoff]
+            if len(hits) >= self._limit:
+                self._hits[key] = hits
+                return False
+            hits.append(now)
+            self._hits[key] = hits
+            # Bound memory: drop keys whose window has fully expired.
+            if len(self._hits) > 4096:
+                for k in [k for k, v in self._hits.items() if not v or v[-1] <= cutoff]:
+                    self._hits.pop(k, None)
+            return True
+
+
+_auth_cache = TtlCache(AUTH_CACHE_SECONDS)
+_login_limiter = SlidingWindowRateLimiter(limit=10, window_seconds=60)
+_device_failure_limiter = SlidingWindowRateLimiter(limit=5, window_seconds=300)
+
 
 # --- CONNECTION POOL ---
 # Thread-safe connection pool for PyMySQL
@@ -89,8 +180,9 @@ class ConnectionPool:
                     conn = pymysql.connect(**self.db_config)
                     self._created += 1
                     return conn
-                except Exception as e:
-                    raise HTTPException(status_code=503, detail=f"Database connection error: {str(e)}")
+                except Exception:
+                    logger.exception("Failed to create a database connection")
+                    raise HTTPException(status_code=503, detail="Database unavailable")
         # Pool exhausted, wait for available connection
         try:
             return self._pool.get(timeout=30)
@@ -154,8 +246,9 @@ def get_db_connection(db_config):
     # Fallback for unknown configs
     try:
         return pymysql.connect(**db_config)
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Database connection error: {str(e)}")
+    except Exception:
+        logger.exception("Failed to connect to the database")
+        raise HTTPException(status_code=503, detail="Database unavailable")
 
 def return_db_connection(conn, db_config):
     """Return a connection to its pool."""
@@ -179,6 +272,8 @@ def db_connection(db_config):
 
 # Cleanup on shutdown
 import atexit
+
+
 @atexit.register
 def cleanup_pools():
     global _dev_pool, _prod_pool
@@ -195,19 +290,96 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 # Compress large JSON responses (package lists, exports, etc.)
 from fastapi.middleware.gzip import GZipMiddleware
+
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+@app.middleware("http")
+async def limit_request_size(request: Request, call_next):
+    """Reject oversized uploads before the body is read into memory."""
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > MAX_REQUEST_BYTES:
+        logger.warning("Rejected %s %s: %s bytes", request.method, request.url.path, content_length)
+        return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+    return await call_next(request)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 def _ensure_column(cursor, table: str, name: str, definition: str, conn):
     cursor.execute(f"SHOW COLUMNS FROM {table} LIKE %s", (name,))
     if cursor.fetchone() is None:
         cursor.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
         conn.commit()
-        print(f"Added {table}.{name}", flush=True)
+        logger.info("Added %s.%s", table, name)
+
+
+MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "migrations")
+
+
+def run_migrations(conn):
+    """Apply versioned SQL files once, tracked in ``schema_version``."""
+    with conn.cursor() as cursor:
+        cursor.execute(
+            "CREATE TABLE IF NOT EXISTS schema_version ("
+            "version VARCHAR(255) PRIMARY KEY, "
+            "applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+        )
+        cursor.execute("SELECT version FROM schema_version")
+        applied = {row[0] for row in cursor.fetchall()}
+    conn.commit()
+
+    if not os.path.isdir(MIGRATIONS_DIR):
+        return
+
+    for name in sorted(n for n in os.listdir(MIGRATIONS_DIR) if n.endswith(".sql")):
+        if name in applied:
+            continue
+
+        with open(os.path.join(MIGRATIONS_DIR, name), encoding="utf-8") as migration:
+            lines = [line for line in migration.read().splitlines() if not line.strip().startswith("--")]
+        statements = [s.strip() for s in "\n".join(lines).split(";") if s.strip()]
+
+        with conn.cursor() as cursor:
+            for statement in statements:
+                try:
+                    cursor.execute(statement)
+                except OperationalError as exc:
+                    # 1061 = duplicate key name (index already exists).
+                    # 1146 = table does not exist (optional archive table).
+                    # DDL auto-commits, so a retry after a partial migration
+                    # must be able to skip statements applied previously.
+                    if exc.args and exc.args[0] == 1061:
+                        logger.info("Index already exists, skipping")
+                        continue
+                    if exc.args and exc.args[0] == 1146:
+                        logger.warning("Table for migration statement is missing, skipping: %s", exc)
+                        continue
+                    raise
+            cursor.execute("INSERT INTO schema_version (version) VALUES (%s)", (name,))
+        conn.commit()
+        logger.info("Applied migration %s", name)
+
+
+def clear_expired_sessions(conn):
+    """Drop expired session hashes so the users table does not accumulate them."""
+    with conn.cursor() as cursor:
+        cursor.execute(
+            "UPDATE users SET session_token_hash = NULL, session_expires = NULL "
+            "WHERE session_expires IS NOT NULL AND session_expires < UTC_TIMESTAMP()"
+        )
+        cleared = cursor.rowcount
+    conn.commit()
+    if cleared:
+        logger.info("Cleared %s expired session(s)", cleared)
 
 
 @app.on_event("startup")
 def ensure_auth_columns():
-    """Best-effort migration: add the columns used by delta sync and device login."""
+    """Best-effort schema setup for delta sync, device login and indexes."""
     for db_config in [DB_CONFIG_DEV, DB_CONFIG_PROD]:
         conn = None
         try:
@@ -219,8 +391,10 @@ def ensure_auth_columns():
                 _ensure_column(cursor, "users", "device_key_hash", "VARCHAR(128) NULL", conn)
                 _ensure_column(cursor, "users", "session_token_hash", "VARCHAR(64) NULL", conn)
                 _ensure_column(cursor, "users", "session_expires", "DATETIME NULL", conn)
-        except Exception as e:
-            print(f"auth/updated_at migration skipped/failed for {db_config.get('database')}: {e}", flush=True)
+            run_migrations(conn)
+            clear_expired_sessions(conn)
+        except Exception:
+            logger.exception("Schema setup failed for %s", db_config.get("database"))
         finally:
             if conn is not None:
                 return_db_connection(conn, db_config)
@@ -237,7 +411,11 @@ class UserRequest(BaseModel):
     version: str
     lang: str
     is_dev: Optional[bool] = False
-    device_key: Optional[str] = None  # None = legacy client
+    device_key: Optional[str] = None  # required by the endpoint; kept optional for a clear 400
+
+class DeviceResetRequest(BaseModel):
+    computername: str
+    is_dev: Optional[bool] = None  # None resets the device in both databases
 
 class HeartbeatRequest(BaseModel):
     id: int
@@ -299,7 +477,6 @@ class UserResponse(BaseModel):
     lastconnectedversion: str
     lang: str
     lastcheckin: datetime
-    api_key: Optional[str] = None
 
 class HeartbeatResponse(BaseModel):
     success: bool
@@ -413,37 +590,53 @@ def issue_session(cursor, user_id: int):
 
 def verify_api_key(authorization: Optional[str] = Header(None)):
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
+        raise HTTPException(
+            status_code=401,
+            detail="Missing or invalid Authorization header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
-    credential = authorization.replace("Bearer ", "", 1).strip()
+    credential = authorization[7:].strip()
+    if not credential:
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+
     credential_hash = sha256_hex(credential)
+    cached = _auth_cache.get(credential_hash)
+    if cached is not None:
+        return cached
 
+    database_error = False
     for db_config in [DB_CONFIG_DEV, DB_CONFIG_PROD]:
         conn = None
         try:
             conn = get_db_connection(db_config)
             with conn.cursor(pymysql.cursors.DictCursor) as cursor:
-                # Short-lived session token first.
                 cursor.execute(
                     "SELECT id FROM users WHERE session_token_hash = %s AND session_expires > UTC_TIMESTAMP()",
                     (credential_hash,)
                 )
                 session_user = cursor.fetchone()
                 if session_user:
-                    return {"user_id": session_user["id"], "db_config": db_config}
-
-                # Legacy long-lived API key.
-                cursor.execute("SELECT id FROM users WHERE api_key = %s", (credential,))
-                legacy_user = cursor.fetchone()
-                if legacy_user:
-                    return {"user_id": legacy_user["id"], "db_config": db_config}
+                    result = {"user_id": session_user["id"], "db_config": db_config}
+                    _auth_cache.set(credential_hash, result)
+                    return result
+        except HTTPException:
+            raise
         except Exception:
-            continue
+            database_error = True
+            logger.exception("Authentication lookup failed for database %s", db_config.get("database"))
         finally:
             if conn is not None:
                 return_db_connection(conn, db_config)
 
-    raise HTTPException(status_code=403, detail="Invalid or unauthorized API key")
+    if database_error:
+        raise HTTPException(status_code=503, detail="Authentication service unavailable")
+
+    raise HTTPException(
+        status_code=401,
+        detail="Invalid or expired session token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 # --- ENDPOINTS ---
@@ -452,12 +645,26 @@ def verify_api_key(authorization: Optional[str] = Header(None)):
 
 @app.post("/get-user", response_model=dict)
 async def get_user(request: Request):
-    body = await request.json()
-
     try:
+        body = await request.json()
         user_req = UserRequest(**body)
     except Exception:
-        raise HTTPException(status_code=500, detail="Internal Server Error1")
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    if not user_req.device_key:
+        # Legacy clients used a long-lived API key. They must update.
+        raise HTTPException(
+            status_code=400,
+            detail="This client version is no longer supported. Please update the application."
+        )
+
+    client_ip = request.client.host if request.client else "unknown"
+    if not _login_limiter.allow(f"{client_ip}:{user_req.computername}"):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many login attempts. Try again later.",
+            headers={"Retry-After": "60"},
+        )
 
     db_config = DB_CONFIG_DEV if user_req.is_dev else DB_CONFIG_PROD
     safe_fields = ["id", "computername", "access", "comment",
@@ -465,62 +672,114 @@ async def get_user(request: Request):
 
     with db_connection(db_config) as conn:
         try:
-            cursor = conn.cursor(pymysql.cursors.DictCursor)
-            cursor.execute("SELECT * FROM users WHERE computername = %s", (user_req.computername,))
-            user = cursor.fetchone()
-            now = datetime.now()
-
-            if user:
+            with conn.cursor(pymysql.cursors.DictCursor) as cursor:
                 cursor.execute(
-                    "UPDATE users SET lastconnectedversion = %s, lang = %s, lastcheckin = %s WHERE id = %s",
-                    (user_req.version, user_req.lang, now, user["id"])
+                    "SELECT id, computername, access, comment, lastconnectedversion, lang, lastcheckin, device_key_hash "
+                    "FROM users WHERE computername = %s",
+                    (user_req.computername,)
                 )
-            else:
-                cursor.execute(
-                    "INSERT INTO users (computername, access, comment, lastconnectedversion, lastcheckin, lang) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (user_req.computername, 0, "New", user_req.version, now, user_req.lang)
-                )
-                conn.commit()
-                cursor.execute("SELECT * FROM users WHERE computername = %s", (user_req.computername,))
                 user = cursor.fetchone()
+                now = datetime.now()
 
-            user["lang"] = user_req.lang
+                if user:
+                    cursor.execute(
+                        "UPDATE users SET lastconnectedversion = %s, lang = %s, lastcheckin = %s WHERE id = %s",
+                        (user_req.version, user_req.lang, now, user["id"])
+                    )
+                else:
+                    cursor.execute(
+                        "INSERT INTO users (computername, access, comment, lastconnectedversion, lastcheckin, lang) "
+                        "VALUES (%s, %s, %s, %s, %s, %s)",
+                        (user_req.computername, 0, "New", user_req.version, now, user_req.lang)
+                    )
+                    cursor.execute(
+                        "SELECT id, computername, access, comment, lastconnectedversion, lang, lastcheckin, device_key_hash "
+                        "FROM users WHERE id = %s",
+                        (cursor.lastrowid,)
+                    )
+                    user = cursor.fetchone()
 
-            # --- NEW: device-bound login ---
-            if user_req.device_key:
                 supplied_hash = sha256_hex(user_req.device_key)
                 known_hash = user.get("device_key_hash")
-                if known_hash and known_hash != supplied_hash:
+                if known_hash and not secrets.compare_digest(known_hash, supplied_hash):
+                    logger.warning("Device key mismatch for %s from %s", user_req.computername, client_ip)
+                    if not _device_failure_limiter.allow(user_req.computername):
+                        raise HTTPException(
+                            status_code=429,
+                            detail="Too many failed device attempts. Try again later.",
+                            headers={"Retry-After": "300"},
+                        )
                     raise HTTPException(
                         status_code=403,
                         detail="Device is not registered for this computer. Ask the administrator to reset it."
                     )
+
                 if not known_hash:
                     cursor.execute(
                         "UPDATE users SET device_key_hash = %s WHERE id = %s",
                         (supplied_hash, user["id"])
                     )
+                    logger.info("Registered device for %s", user_req.computername)
+
+                # Housekeeping: drop expired sessions while we are here.
+                cursor.execute(
+                    "UPDATE users SET session_token_hash = NULL, session_expires = NULL "
+                    "WHERE session_expires IS NOT NULL AND session_expires < UTC_TIMESTAMP()"
+                )
 
                 token, expires = issue_session(cursor, user["id"])
                 conn.commit()
 
+                user["lang"] = user_req.lang
                 result = {key: user.get(key) for key in safe_fields}
                 result["session_token"] = token
                 result["session_expires"] = expires.isoformat()
+                logger.info("Login: %s from %s", user_req.computername, client_ip)
                 return result
 
-            # --- LEGACY: unchanged behaviour for old clients ---
-            conn.commit()
-            result = {key: user.get(key) for key in safe_fields}
-            if user.get("api_key"):
-                result["api_key"] = user["api_key"]
-            return result
-
         except HTTPException:
+            conn.rollback()
             raise
         except Exception as e:
-            raise HTTPException(status_code=500, detail="Internal Server Error2")
+            conn.rollback()
+            raise server_error(e)
+
+
+@app.post("/admin/reset-device", response_model=dict)
+def reset_device(request: DeviceResetRequest, x_admin_key: Optional[str] = Header(None)):
+    """Clear a device/session binding after a PC rename or reinstall.
+
+    Requires the ADMIN_API_KEY environment variable and the X-Admin-Key
+    header; the normal user credential cannot reset itself.
+    """
+    if not ADMIN_API_KEY or not x_admin_key or not secrets.compare_digest(x_admin_key, ADMIN_API_KEY):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin key")
+
+    configs = [DB_CONFIG_DEV if request.is_dev else DB_CONFIG_PROD] if request.is_dev is not None \
+        else [DB_CONFIG_DEV, DB_CONFIG_PROD]
+
+    reset_rows = 0
+    for db_config in configs:
+        conn = None
+        try:
+            conn = get_db_connection(db_config)
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE users SET device_key_hash = NULL, session_token_hash = NULL, session_expires = NULL "
+                    "WHERE computername = %s",
+                    (request.computername,)
+                )
+                reset_rows += cursor.rowcount
+            conn.commit()
+        except Exception as e:
+            raise server_error(e)
+        finally:
+            if conn is not None:
+                return_db_connection(conn, db_config)
+
+    _auth_cache.clear()
+    logger.info("Reset device/session for %s (%s row(s))", request.computername, reset_rows)
+    return {"status": "success", "reset_rows": reset_rows}
 
 
 @app.post("/heartbeat", response_model=dict)
@@ -535,7 +794,7 @@ def heartbeat(request: HeartbeatRequest, auth=Depends(verify_api_key)):
                 conn.commit()
             return {"status": "success", "message": "Heartbeat updated"}
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            raise server_error(e)
 
 # --- PACKAGE PROVIDER ---
 
@@ -629,6 +888,7 @@ def get_common_package_columns(cursor) -> str:
 
 @app.get("/packages", response_model=List[dict])
 def get_all_packages(auth=Depends(verify_api_key)):
+    """Deprecated full download kept for old clients; use /packages/sync."""
     db_config = auth["db_config"]
     with db_connection(db_config) as conn:
         try:
@@ -637,7 +897,7 @@ def get_all_packages(auth=Depends(verify_api_key)):
                 results = cursor.fetchall()
             return results
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            raise server_error(e)
 
 
 @app.get("/packages/sync")
@@ -680,7 +940,14 @@ def sync_packages(
                     where = "removed = 0"
                     params = []
 
-            sql = f"SELECT * FROM packages WHERE {where} ORDER BY updated_at, id LIMIT %s"
+            # Explicit columns: the client only needs these, and updated_at is
+            # required for the cursor. Avoids SELECT * as the schema grows.
+            sync_columns = (
+                "id, packageid, sender_name, sender_address, sender_phone, "
+                "recipient_name, recipient_address, recipient_phone, weight, value, "
+                "contents, delivery, removed, updated_at"
+            )
+            sql = f"SELECT {sync_columns} FROM packages WHERE {where} ORDER BY updated_at, id LIMIT %s"
             params.append(limit)
             c.execute(sql, params)
             results = c.fetchall()
@@ -702,7 +969,7 @@ def sync_packages(
             "serverTime": server_now.strftime("%Y-%m-%d %H:%M:%S") if isinstance(server_now, datetime) else str(server_now),
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -724,7 +991,7 @@ def get_package_statuses(request: StatusRequest, auth=Depends(verify_api_key)):
                 results = cursor.fetchall()
             return results
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            raise server_error(e)
 
 
 @app.get("/package-status", response_model=List[dict])
@@ -747,12 +1014,13 @@ def get_status_by_package(packageid: str, auth=Depends(verify_api_key)):
                 results = cursor.fetchall()
             return results
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+            raise server_error(e)
 
 
 @app.post("/insert-package", response_model=dict)
 def insert_package(package: Package, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -780,7 +1048,7 @@ def insert_package(package: Package, auth=Depends(verify_api_key)):
             conn.commit()
             return {"status": "success", "message": f"Inserted package {package.packageid}"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -789,6 +1057,7 @@ def insert_package(package: Package, auth=Depends(verify_api_key)):
 @app.get("/package-exists", response_model=dict)
 def verify_package_exists(packageid: str, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -806,7 +1075,7 @@ def verify_package_exists(packageid: str, auth=Depends(verify_api_key)):
             return { "exists": in_new or in_archive }
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -815,6 +1084,7 @@ def verify_package_exists(packageid: str, auth=Depends(verify_api_key)):
 @app.post("/update-packageid", response_model=dict)
 def update_packageid(request: PackageIdUpdateRequest, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -823,7 +1093,7 @@ def update_packageid(request: PackageIdUpdateRequest, auth=Depends(verify_api_ke
             conn.commit()
             return {"updated_rows": cursor.rowcount}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -832,6 +1102,7 @@ def update_packageid(request: PackageIdUpdateRequest, auth=Depends(verify_api_ke
 @app.put("/update-package", response_model=dict) #not needed?
 def update_package(package: Package, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -867,7 +1138,7 @@ def update_package(package: Package, auth=Depends(verify_api_key)):
             conn.commit()
             return {"updated_rows": cursor.rowcount}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -876,6 +1147,7 @@ def update_package(package: Package, auth=Depends(verify_api_key)):
 @app.post("/insert-package-statuses", response_model=dict)
 def insert_package_statuses(statuses: List[PackageStatus], auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -887,7 +1159,7 @@ def insert_package_statuses(statuses: List[PackageStatus], auth=Depends(verify_a
             conn.commit()
         return {"status": "success", "inserted": len(statuses)}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -896,6 +1168,7 @@ def insert_package_statuses(statuses: List[PackageStatus], auth=Depends(verify_a
 @app.post("/find-missing-packages", response_model=List[MissingPackagesResponse])
 def find_missing_packages(request: MissingPackagesRequest, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor(pymysql.cursors.DictCursor) as cursor:
@@ -928,7 +1201,7 @@ def find_missing_packages(request: MissingPackagesRequest, auth=Depends(verify_a
     except Exception as e:
         print("ERROR:", e)
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1002,7 +1275,7 @@ def get_packages_by_sender(
             return rows
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
 
     finally:
         if conn is not None:
@@ -1011,6 +1284,7 @@ def get_packages_by_sender(
 @app.post("/package-by-id", response_model=List[dict])
 def get_package_by_id(request: PackageIdRequest, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor(pymysql.cursors.DictCursor) as cursor:
@@ -1026,7 +1300,7 @@ def get_package_by_id(request: PackageIdRequest, auth=Depends(verify_api_key)):
             
             return cursor.fetchall()
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1035,6 +1309,7 @@ def get_package_by_id(request: PackageIdRequest, auth=Depends(verify_api_key)):
 @app.get("/server-date", response_model=dict)
 def get_server_date(auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -1047,7 +1322,7 @@ def get_server_date(auth=Depends(verify_api_key)):
                 "server_time_utc": server_utc.isoformat()
             }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1059,6 +1334,7 @@ def get_packages_batch(request: PackageBatchRequest, auth=Depends(verify_api_key
     if not request.package_ids:
         raise HTTPException(status_code=400, detail="Empty package ID list")
 
+    conn = None
     try:
         placeholders = ', '.join(['%s'] * len(request.package_ids))
         conn = get_db_connection(db_config)
@@ -1075,7 +1351,7 @@ def get_packages_batch(request: PackageBatchRequest, auth=Depends(verify_api_key
             results = cursor.fetchall()
             return results
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1084,6 +1360,7 @@ def get_packages_batch(request: PackageBatchRequest, auth=Depends(verify_api_key
 @app.post("/packages-by-date-and-status", response_model=List[dict])
 def get_packages_by_date_and_status(request: DateStatusRequest, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor(pymysql.cursors.DictCursor) as cursor:
@@ -1091,7 +1368,7 @@ def get_packages_by_date_and_status(request: DateStatusRequest, auth=Depends(ver
             result = cursor.fetchall()
         return result
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1100,6 +1377,7 @@ def get_packages_by_date_and_status(request: DateStatusRequest, auth=Depends(ver
 @app.get("/user-ids-and-names", response_model=List[dict])
 def get_user_ids_and_names(auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor(pymysql.cursors.DictCursor) as cursor:
@@ -1107,7 +1385,7 @@ def get_user_ids_and_names(auth=Depends(verify_api_key)):
             result = cursor.fetchall()
         return result
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1163,7 +1441,7 @@ def update_packages(packages: List[Package] = Body(...), auth=Depends(verify_api
             conn.commit()
         return {"status": "success", "updated": len(packages)}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1171,6 +1449,7 @@ def update_packages(packages: List[Package] = Body(...), auth=Depends(verify_api
 @app.post("/upload-export", response_model=dict)
 def upload_export(data: UploadExportRequest, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -1182,7 +1461,7 @@ def upload_export(data: UploadExportRequest, auth=Depends(verify_api_key)):
             conn.commit()
             return {"status": "success", "id": cursor.lastrowid}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
@@ -1190,6 +1469,7 @@ def upload_export(data: UploadExportRequest, auth=Depends(verify_api_key)):
 @app.get("/uploaded-exports", response_model=List[dict])
 def get_uploaded_exports(auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor(pymysql.cursors.DictCursor) as cursor:
@@ -1202,33 +1482,23 @@ def get_uploaded_exports(auth=Depends(verify_api_key)):
             results = cursor.fetchall()
         return results
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)
         
-import base64
-
 @app.get("/export/{export_id}", response_model=dict)
 def get_export_content(export_id: int, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
-    try:
-        conn = pymysql.connect(
-            **db_config,
-            cursorclass=pymysql.cursors.DictCursor,
-            client_flag=pymysql.constants.CLIENT.MULTI_STATEMENTS,
-            read_timeout=60,
-            write_timeout=60,
-            max_allowed_packet=16 * 1024 * 1024
-        )
-
-        with conn.cursor(pymysql.cursors.DictCursor) as cursor:
-            cursor.execute("""
-                SELECT id, filename, `datetime`, content
-                FROM exports
-                WHERE id = %s
-            """, (export_id,))
-            row = cursor.fetchone()
+    with db_connection(db_config) as conn:
+        try:
+            with conn.cursor(pymysql.cursors.DictCursor) as cursor:
+                cursor.execute("""
+                    SELECT id, filename, `datetime`, content
+                    FROM exports
+                    WHERE id = %s
+                """, (export_id,))
+                row = cursor.fetchone()
 
             if not row:
                 raise HTTPException(status_code=404, detail="Export not found")
@@ -1241,20 +1511,11 @@ def get_export_content(export_id: int, auth=Depends(verify_api_key)):
                 "datetime": row["datetime"],
                 "content": encoded
             }
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise server_error(e)
 
-    except Exception as e:
-        import traceback
-        print("ERROR:", e)
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
-
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except:
-                pass
-        
 @app.post("/find-repeating-recipients", response_model=List[dict])
 def find_repeating_recipients(request: RepeatingRecipientsRequest, auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
@@ -1262,6 +1523,7 @@ def find_repeating_recipients(request: RepeatingRecipientsRequest, auth=Depends(
     # Convert list → CSV string with NO spaces
     csv_list = ",".join(request.package_list)
 
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor(pymysql.cursors.DictCursor) as cursor:
@@ -1274,7 +1536,7 @@ def find_repeating_recipients(request: RepeatingRecipientsRequest, auth=Depends(
         return result
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
 
     finally:
         if conn is not None:
@@ -1287,6 +1549,7 @@ def find_repeating_recipients(request: RepeatingRecipientsRequest, auth=Depends(
 @app.get("/package-ids-exists", response_model=dict)
 def package_id_exists(starting: int = Query(...), ending: int = Query(...), auth=Depends(verify_api_key)):
     db_config = auth["db_config"]
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cursor:
@@ -1301,7 +1564,7 @@ def package_id_exists(starting: int = Query(...), ending: int = Query(...), auth
             count = cursor.fetchone()[0]
             return {"exists": count > 0}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise server_error(e)
     finally:
         if conn is not None:
             return_db_connection(conn, db_config)

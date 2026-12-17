@@ -1,9 +1,9 @@
-﻿<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <InstallForgeProject>
   <Metadata productVersion="1.6.1" projectFileVersion="2.0" />
   <ProductInformation>
     <Name>Print And Scan 4 Ukraine</Name>
-    <Version>1.8.2.8</Version>
+    <Version>1.8.2.9</Version>
     <CompanyName>Miro Shtyba</CompanyName>
     <WebURI />
   </ProductInformation>
@@ -40,7 +40,7 @@
     </InstallationFiles>
     <Languages>
       <Language>English</Language>
-      <Language>Pу́сский</Language>
+      <Language>P???????</Language>
     </Languages>
     <Variables />
     <Commands />

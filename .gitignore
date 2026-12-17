@@ -377,3 +377,7 @@ secrets.cs
 
 # Local deployment overrides (never commit)
 appsettings.local.json
+
+# Server tests are source, not generated Python
+!tests/
+!tests/*.py

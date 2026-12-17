@@ -1,7 +1,7 @@
 # Improvement Plan
 
 Last updated: 2026-12-09
-Current version: 1.8.2.8
+Current version: 1.8.2.9
 
 This plan keeps the current stack: WPF + MVVM on the client, FastAPI + MariaDB on the server. Phases are ordered by risk and value, and each one can ship independently.
 
@@ -12,8 +12,8 @@ This plan keeps the current stack: WPF + MVVM on the client, FastAPI + MariaDB o
 | Phase 0 | Security and data-loss hotfixes | Done |
 | Phase 0.2 | Device-bound login, short-lived sessions | Done; legacy API-key path kept for migration |
 | Phase 1 | Correctness and UX fixes | Done |
-| Phase 2 | MVVM and architecture hardening | Next |
-| Phase 3 | API and data-layer hardening | Planned |
+| Phase 2 | MVVM and architecture hardening | Done |
+| Phase 3 | API and data-layer hardening | In progress |
 | Phase 4 | Build, release, and deployment | Planned |
 | Phase 5 | Quality, observability, and UX debt | Planned |
 
@@ -105,53 +105,53 @@ Acceptance for Phase 2: no `MessageBox` in Data/Model, no service construction i
 
 ### 3.1 Finish the auth migration and retire the legacy path
 
-- [ ] After all clients run 1.8.2+: stop returning `api_key` from `/get-user` and stop accepting legacy keys in `verify_api_key` (or keep a separate admin path).
-- [ ] Add a supported device-reset flow (admin endpoint or admin UI) instead of manual SQL.
+- [x] After all clients run 1.8.2+: stop returning `api_key` from `/get-user` and stop accepting legacy keys in `verify_api_key` (or keep a separate admin path).
+- [x] Add a supported device-reset flow (admin endpoint or admin UI) instead of manual SQL.
 - [ ] Consider a refresh-token exchange: device secret once, then a rotating refresh token + short access token, so the long-term secret is not sent on every refresh.
-- [ ] Clear expired sessions (`session_token_hash`, `session_expires`) periodically.
-- [ ] Remove the unused `DEV_API_KEY` variable.
+- [x] Clear expired sessions (`session_token_hash`, `session_expires`) periodically.
+- [x] Remove the unused `DEV_API_KEY` variable.
 
 Acceptance: no long-lived credential leaves the server; device reset is a documented, supported operation.
 
 ### 3.2 Abuse protection
 
-- [ ] Rate-limit `/get-user` per IP and per computer name (nginx or an app-level limiter).
-- [ ] Log failed device-hash attempts; alert or lock out after repeated failures.
-- [ ] Add request-size limits (package lists, export uploads).
+- [x] Rate-limit `/get-user` per IP and per computer name (nginx or an app-level limiter).
+- [x] Log failed device-hash attempts; alert or lock out after repeated failures.
+- [x] Add request-size limits (package lists, export uploads).
 - [ ] Review CORS only if the Blazor frontend is deployed.
 
 ### 3.3 Error handling
 
-- [ ] Remove the bare `except` in `verify_api_key`; log with context.
-- [ ] Stop returning `str(e)` to clients; return a generic 500 and log the detail server-side.
-- [ ] Use consistent `401` (missing/invalid token) vs `403` (known token, no permission) semantics.
-- [ ] Replace `Internal Server Error1/2` with structured errors.
+- [x] Remove the bare `except` in `verify_api_key`; log with context.
+- [x] Stop returning `str(e)` to clients; return a generic 500 and log the detail server-side.
+- [x] Use consistent `401` (missing/invalid token) vs `403` (known token, no permission) semantics.
+- [x] Replace `Internal Server Error1/2` with structured errors.
 
 ### 3.4 Connection handling
 
-- [ ] Use the connection pool for `/export/{id}` instead of a raw unpooled connection.
-- [ ] Ensure every connection is returned in `finally`; consider a decorator/helper to enforce it.
+- [x] Use the connection pool for `/export/{id}` instead of a raw unpooled connection.
+- [x] Ensure every connection is returned in `finally`; consider a decorator/helper to enforce it.
 - [ ] Add a startup health check that fails loudly if a pool cannot connect.
 
 ### 3.5 Schema and migrations
 
-- [ ] Move startup `ALTER TABLE` calls to versioned migrations (Alembic, or SQL files plus a `schema_version` table).
-- [ ] Add indexes: `users(computername(64))`, `users(api_key(64))`, `users(session_token_hash)`, `packages(packageid(64))`, `package_status(packageid(64), createddate)`.
+- [x] Move startup `ALTER TABLE` calls to versioned migrations (Alembic, or SQL files plus a `schema_version` table).
+- [x] Add indexes: `users(computername(64))`, `users(api_key(64))`, `users(session_token_hash)`, `packages(packageid(64))`, `package_status(packageid(64), createddate)`.
 - [ ] Normalize package ID columns from `TEXT` to `VARCHAR` with a case-insensitive collation.
 - [ ] Document the DEV/PROD schema and backup procedure.
 
 ### 3.6 Query and payload performance
 
-- [ ] Deprecate `/packages` in favor of `/packages/sync`.
-- [ ] Select only needed columns instead of `SELECT *` for list endpoints.
-- [ ] Batch status lookups and exports.
+- [x] Deprecate `/packages` in favor of `/packages/sync`.
+- [x] Select only needed columns instead of `SELECT *` for list endpoints.
+- [x] Batch status lookups and exports.
 - [ ] Measure `/packages/sync` with realistic data volumes.
 
 ### 3.7 Server tests
 
-- [ ] Add pytest with a `httpx` test client and a disposable test database (or mocked cursor).
+- [x] Add pytest with a `httpx` test client and a disposable test database (or mocked cursor).
 - [ ] Cover: first device enrollment, hash mismatch, session expiry, legacy API key, heartbeat ownership, `/get-user` never leaking a key for device clients, rate limiting.
-- [ ] Add a lint/type check (ruff, optionally mypy).
+- [x] Add a lint/type check (ruff, optionally mypy).
 
 Acceptance for Phase 3: legacy auth removed after migration, rate limits active, no unhandled bare excepts, migrations versioned, server tests in CI.
 

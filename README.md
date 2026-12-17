@@ -8,7 +8,7 @@ The client talks to a FastAPI server whose base URL is configured in `appsetting
 
 ## Current version
 
-**1.8.2.0** — device-bound login with short-lived session keys. See `CHANGE.md` for the full history.
+**1.8.2.6** — device-bound login with short-lived session keys. See `CHANGE.md` for the full history.
 
 ## Requirements
 
@@ -98,7 +98,16 @@ Combine values with bitwise OR, e.g. `32 + 64 = 96` for Ship + Arrive.
 
 No API key needs to be generated or distributed for v1.8.2 clients.
 
-To re-enroll a PC (rebuild, lost secret, or suspected compromise):
+To re-enroll a PC (rebuild, PC rename, lost secret, or suspected compromise), use the admin endpoint:
+
+```bash
+curl -X POST https://<api-host>/admin/reset-device \
+  -H "Content-Type: application/json" \
+  -H "X-Admin-Key: $ADMIN_API_KEY" \
+  -d '{"computername":"PC-NAME"}'
+```
+
+Add `"is_dev": true` to reset only the DEV database; without it both DEV and PROD are checked. The next client login re-registers the device. The equivalent SQL, if you have database access:
 
 ```sql
 UPDATE users
@@ -108,20 +117,14 @@ WHERE computername = 'PC-NAME';
 
 ### Backwards compatibility
 
-During migration both flows work:
-
-- Old clients send no `device_key`; `/get-user` behaves as before and returns `api_key`.
-- New clients talking to an old server receive `api_key` and fall back to the legacy key.
-- `verify_api_key` accepts both a valid session token hash and a legacy `api_key`.
-
-Once every client is on 1.8.2+, the legacy branches in `main.py` and `SessionManager` can be removed.
+Legacy clients (no `device_key`) are no longer accepted: `/get-user` returns `400` asking them to update, and `verify_api_key` only accepts short-lived session tokens. The client still understands an `api_key` returned by an *old* server, so a new client can talk to a server that has not been upgraded yet.
 
 ## Server setup
 
 `.env` (not committed) contains:
 
 ```text
-DEV_API_KEY=
+ADMIN_API_KEY=
 DB_DEV_HOST=
 DB_DEV_USER=
 DB_DEV_PASSWORD=
@@ -133,6 +136,8 @@ DB_PROD_PASSWORD=
 DB_PROD_DATABASE=
 DB_PROD_PORT=3306
 SESSION_TTL_SECONDS=28800
+AUTH_CACHE_SECONDS=15
+MAX_REQUEST_BYTES=33554432
 ```
 
 Run with Uvicorn behind the reverse proxy, for example:
@@ -141,18 +146,24 @@ Run with Uvicorn behind the reverse proxy, for example:
 uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-On startup the server best-effort adds missing columns:
+On startup the server best-effort adds missing columns and then applies versioned SQL migrations from `migrations/` (tracked in the `schema_version` table):
 
 - `users.device_key_hash`, `users.session_token_hash`, `users.session_expires`
 - `packages.updated_at` for delta sync
+- Indexes for auth lookups, delta sync, package/status joins, and export history
 
-No manual migration is normally needed. If the DB user cannot run `ALTER TABLE`, startup logs a warning and you must add those columns manually.
+No manual migration is normally needed. If the DB user cannot run `ALTER TABLE`/`CREATE INDEX`, startup logs the failure and you must apply the statements manually. Expired session hashes are cleared at startup and during login.
 
 ## Build, test, publish
 
 ```bash
 # restore/build and run the offline unit tests
 dotnet test PrintAndScan4UkraineTests/PrintAndScan4UkraineTests.csproj
+
+# server tests and lint (from the repository root)
+pip install -r requirements-dev.txt
+pytest
+ruff check main.py tests
 
 # publish a self-contained, compressed single-file x64 app
 dotnet publish PrintAndScan4Ukraine/PrintAndScan4Ukraine.csproj -p:PublishProfile=win-x64
@@ -165,15 +176,15 @@ Build the installer with InstallForge (or its CLI):
 ```powershell
 & "C:\Program Files (x86)\solicus\InstallForge\bin\ifbuildx86.exe" `
   -i installation_project.ifp `
-  -o .\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.0.exe
+  -o .\PrintAndScan4Ukraine\bin\PAS4U-Setup-1.8.2.6.exe
 ```
 
 The installer places files under `<ProgramFilesX64>\<Company>\<AppName>\` and creates Desktop and Start Menu shortcuts. The app writes settings, cache, and protected auth material outside the install directory, so it does not need write access to Program Files.
 
 ## Deploying an update
 
-1. Deploy the updated `main.py` to Ubuntu and restart the API.
-2. Publish the 1.8.2.0 client and build the installer.
-3. Update your AutoUpdater.NET `update.xml` URL to version `1.8.2.0`.
+1. Deploy the updated `main.py` and `migrations/` to Ubuntu and restart the API.
+2. Publish the 1.8.2.6 client and build the installer.
+3. Update your AutoUpdater.NET `update.xml` URL to version `1.8.2.6`.
 
 AutoUpdater.NET uses that file; the version in `installation_project.ifp` is independent of it. Keep both at the same version.

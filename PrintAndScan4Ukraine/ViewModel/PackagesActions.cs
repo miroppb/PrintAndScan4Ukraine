@@ -453,13 +453,16 @@ namespace PrintAndScan4Ukraine.ViewModel
 				SelectedPackage.Weight = p.Weight != null ? p.Weight : SelectedPackage.Weight;
 				SelectedPackage.Value = p.Value != null ? p.Value : SelectedPackage.Value;
 
+				// Move the caret now, not after the save. Awaiting the network
+				// first let the user start typing in another field and then
+				// yanked focus back to the sender name when the save finished.
+				HistoryShown?.Invoke(this, EventArgs.Empty);
+
 				// Immediately save the replaced values to avoid the periodic autosave
 				// later firing while the user is editing and causing caret jumps.
 				// Save will clear Modified when successful.
 				if (IsOnline)
 					await Save(SelectedPackage).ConfigureAwait(true);
-
-				HistoryShown?.Invoke(this, EventArgs.Empty);
             }
 		}
 

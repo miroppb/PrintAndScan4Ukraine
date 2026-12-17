@@ -1,0 +1,7 @@
+target-version = "py313"
+line-length = 140
+
+[lint]
+# Start with correctness-focused rules; expand to E/W/B/UP as the file is
+# cleaned up.
+select = ["E9", "F", "I"]
