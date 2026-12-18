@@ -426,6 +426,13 @@ namespace PrintAndScan4Ukraine.ViewModel
 
 		public event EventHandler? HistoryShown;
 
+		/// <summary>
+		/// Raised right after the Scan New window closes and a package was
+		/// added, before the network save, so the view can focus Sender Name
+		/// without waiting for the slow part.
+		/// </summary>
+		public event EventHandler? NewPackageAdded;
+
 		private async Task ShowHistoryAsync()
 		{
 			if (SelectedPackage.Sender_Name == string.Empty)
@@ -496,6 +503,9 @@ namespace PrintAndScan4Ukraine.ViewModel
 				AddMultipleVisible = Visibility.Visible;
 			}
 			_windows.ShowAddNew(this);
+			if (WasSomethingSet)
+				NewPackageAdded?.Invoke(this, EventArgs.Empty);
+
 			if (WasSomethingSet)
 			{
 				await Save().ConfigureAwait(true);

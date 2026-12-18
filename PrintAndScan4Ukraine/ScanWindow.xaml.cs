@@ -39,6 +39,7 @@ namespace PrintAndScan4Ukraine
 			MnuRussian.IsChecked = Loc.Instance.CurrentLanguage == "ru";
 
 			_viewModel.HistoryShown += _viewModel_HistoryShown;
+			_viewModel.NewPackageAdded += _viewModel_NewPackageAdded;
 			TxtCost.GotFocus += Txt_Int_GotFocus;
 			TxtWeight.GotFocus += Txt_Int_GotFocus;
 
@@ -112,6 +113,25 @@ namespace PrintAndScan4Ukraine
             catch (Exception ex)
             {
                 Libmiroppb.Log(ex, "Exception restoring focus after history");
+            }
+        }
+
+        private void _viewModel_NewPackageAdded(object? sender, EventArgs e)
+        {
+            try
+            {
+                // The Scan New dialog just closed and focus went back to the
+                // field that opened it (often Weight). Move it to Sender Name
+                // immediately, before the network save, and ask the later
+                // HistoryShown update to keep the caret at the end.
+                _senderCaret = int.MaxValue;
+                _restoreSenderCaret = true;
+                TxtSenderName.Focus();
+                TxtSenderName.CaretIndex = TxtSenderName.Text.Length;
+            }
+            catch (Exception ex)
+            {
+                Libmiroppb.Log(ex, "Exception focusing Sender Name after a scan");
             }
         }
 

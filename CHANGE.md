@@ -1,3 +1,7 @@
+v. 1.8.2.12
+
+- Focus Sender Name immediately after scanning a new package, even when Scan New was opened from Weight
+
 v. 1.8.2.11
 
 - Keep the caret in place when History replaces the sender name
