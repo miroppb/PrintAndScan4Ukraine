@@ -1,3 +1,8 @@
+v. 1.8.2.11
+
+- Keep the caret in place when History replaces the sender name
+- Focus Sender Name after a scan, but never steal focus from another field being edited
+
 v. 1.8.2.10
 
 - Remove the remaining legacy API-key code from the client

@@ -52,6 +52,22 @@ namespace PrintAndScan4Ukraine
 
             TxtSenderName.GotFocus += (s, e) => _viewModel.IsUserEditingField = true;
             TxtSenderName.LostFocus += (s, e) => _viewModel.IsUserEditingField = false;
+
+            // History can replace Sender_Name (useful when the scanned name is
+            // wrong). Remember where the caret was so the binding update does
+            // not leave it at the first character.
+            TxtSenderName.SelectionChanged += (s, e) =>
+            {
+                if (TxtSenderName.IsKeyboardFocused && !_restoreSenderCaret)
+                    _senderCaret = TxtSenderName.CaretIndex;
+            };
+            TxtSenderName.LostKeyboardFocus += (s, e) =>
+            {
+                _senderCaret = TxtSenderName.CaretIndex;
+                // Only restore when focus left the window (dialog opened), not
+                // when the user tabbed/clicked into another text field.
+                _restoreSenderCaret = e.NewFocus is not TextBox;
+            };
             TxtSenderAddress.GotFocus += (s, e) => _viewModel.IsUserEditingField = true;
             TxtSenderAddress.LostFocus += (s, e) => _viewModel.IsUserEditingField = false;
             TxtSenderPhone.GotFocus += (s, e) => _viewModel.IsUserEditingField = true;
@@ -74,11 +90,22 @@ namespace PrintAndScan4Ukraine
         {
             try
             {
-                // The history flow is asynchronous: never pull focus away from
-                // a field the user has already moved to (e.g. phone or address).
+                // Never move focus or the caret while the user is typing in a
+                // different text field.
                 if (Keyboard.FocusedElement is TextBox focused && focused != TxtSenderName)
                     return;
 
+                if (TxtSenderName.IsKeyboardFocused)
+                {
+                    // History may have replaced the text; put the caret back
+                    // where it was instead of leaving it at position 0.
+                    if (_restoreSenderCaret && _senderCaret >= 0)
+                        TxtSenderName.CaretIndex = Math.Min(_senderCaret, TxtSenderName.Text.Length);
+                    _restoreSenderCaret = false;
+                    return;
+                }
+
+                _restoreSenderCaret = false;
                 TxtSenderName.Focus();
                 TxtSenderName.CaretIndex = TxtSenderName.Text.Length;
             }
@@ -119,6 +146,9 @@ namespace PrintAndScan4Ukraine
 		}
 
         private bool _closeHandled;
+        // Preserves the Sender Name caret across a History-driven text update.
+        private int _senderCaret = -1;
+        private bool _restoreSenderCaret;
         private async void ScanWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
             if (_closeHandled) return;
