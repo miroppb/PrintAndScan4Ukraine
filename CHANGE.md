@@ -1,3 +1,12 @@
+v. 1.8.2.10
+
+- Remove the remaining legacy API-key code from the client
+- Log the full exception chain with a correlation id for unexpected errors
+- Add request correlation ids and structured request logging on the server
+- Measure startup, initial sync, and search timings
+- Virtualize the package list, add accessibility labels, and clarify offline mode
+- Add shared test fakes and view-model tests for saves, exports, selection races, and the offline cache
+
 v. 1.8.2.9
 
 - Fix focus jumping back to the sender name after reusing a package from History

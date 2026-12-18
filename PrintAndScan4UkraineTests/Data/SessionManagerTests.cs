@@ -57,26 +57,11 @@ namespace PrintAndScan4Ukraine.Data.Tests
             bool ok = await manager.InitializeAsync();
 
             Assert.IsTrue(ok);
-            Assert.IsFalse(manager.IsUsingLegacyKey);
             Assert.AreEqual(7, manager.CurrentUser!.Id);
             Assert.AreEqual("short-token", await manager.GetValidTokenAsync());
             StringAssert.Contains(handler.Bodies[0], "\"device_key\":\"device-secret\"");
             StringAssert.Contains(handler.Bodies[0], "\"computername\"");
             Assert.AreEqual("short-token", identity.Token);
-        }
-
-        [TestMethod]
-        public async Task Login_WithOldServer_FallsBackToLegacyKey()
-        {
-            var identity = new FakeIdentity();
-            var handler = new RecordingHandler((_, _) => Json(
-                "{\"id\":7,\"computername\":\"PC\",\"access\":1,\"lang\":\"en\",\"comment\":\"New\",\"api_key\":\"legacy-key\"}"));
-            var manager = CreateManager(identity, handler);
-
-            await manager.InitializeAsync();
-
-            Assert.IsTrue(manager.IsUsingLegacyKey);
-            Assert.AreEqual("legacy-key", await manager.GetValidTokenAsync());
         }
 
         [TestMethod]
@@ -104,7 +89,6 @@ namespace PrintAndScan4Ukraine.Data.Tests
             private readonly Queue<string> _tokens;
             public FixedSession(params string[] tokens) => _tokens = new Queue<string>(tokens);
             public PrintAndScan4Ukraine.Model.Users? CurrentUser => null;
-            public bool IsUsingLegacyKey => false;
             public Task<bool> InitializeAsync(CancellationToken ct = default) => Task.FromResult(true);
             public Task<string?> GetValidTokenAsync(CancellationToken ct = default)
                 => Task.FromResult<string?>(_tokens.Count > 0 ? _tokens.Dequeue() : null);

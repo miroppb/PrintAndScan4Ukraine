@@ -102,6 +102,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 			var cts = CancellationTokenSource.CreateLinkedTokenSource(LifetimeToken);
 			_searchCts = cts;
 			var token = cts.Token;
+			var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
 			// A new search replaces the results, so drop any filter from the old ones.
 			SearchText = string.Empty;
@@ -195,6 +196,8 @@ namespace PrintAndScan4Ukraine.ViewModel
 					_searchCts = null;
 				cts.Dispose();
 				IsSearching = false;
+				stopwatch.Stop();
+				Libmiroppb.Log($"Search finished: {PreviousShipments.Count} result(s) in {stopwatch.ElapsedMilliseconds} ms");
 			}
 		}
 

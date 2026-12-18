@@ -15,9 +15,8 @@ namespace PrintAndScan4Ukraine.Data
 
         public async Task<Users> GetUserFromComputerNameAsync(string computerName, CancellationToken cancellationToken = default)
         {
-            // Authentication is handled by SessionManager. It sends the device
-            // secret to /get-user, stores the short-lived token, and falls back
-            // to a legacy api_key when talking to an old server.
+            // Authentication is handled by SessionManager: it sends the device
+            // secret to /get-user and stores the short-lived session token.
             await sessionManager.InitializeAsync(cancellationToken).ConfigureAwait(false);
             return sessionManager.CurrentUser ?? new Users();
         }

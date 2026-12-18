@@ -297,6 +297,18 @@ namespace PrintAndScan4Ukraine.Data.Tests
         }
 
         [TestMethod]
+        public async Task GetPackageChangesAsync_ServerError_ReturnsUnsuccessfulPage()
+        {
+            var (provider, _) = CreateProvider((_, _) =>
+                JsonResponse("boom", HttpStatusCode.InternalServerError));
+
+            var page = await provider.GetPackageChangesAsync(null, null);
+
+            Assert.IsFalse(page.Success);
+            Assert.AreEqual(0, page.Packages.Count);
+        }
+
+        [TestMethod]
         public void RedownloadMenu_IsOnlyShownWhenShiftWasHeld()
         {
             var (provider, _) = CreateProvider((_, _) => JsonResponse("{}"));

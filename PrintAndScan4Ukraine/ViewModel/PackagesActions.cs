@@ -25,7 +25,11 @@ namespace PrintAndScan4Ukraine.ViewModel
 {
 	public partial class PackagesViewModel
 	{
-		private const int CacheVersion = 2;		private static string CachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrintAndScan4Ukraine", "packages.cache.json");
+		private const int CacheVersion = 2;
+		private static string DefaultCachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PrintAndScan4Ukraine", "packages.cache.json");
+
+		/// <summary>Overridable for tests; defaults to the per-user AppData cache.</summary>
+		internal string CachePath { get; set; } = DefaultCachePath;
 
 		private static readonly object CacheFileLock = new();
 		private static readonly SemaphoreSlim CacheWriteGate = new(1, 1);
@@ -157,6 +161,7 @@ namespace PrintAndScan4Ukraine.ViewModel
 					string? cursor = null;
 					string? newToken = null;
 					progress?.Report("Downloading packages...");
+					var stopwatch = Stopwatch.StartNew();
 					do
 					{
 						var page = await _packageDataProvider.GetPackageChangesAsync(null, cursor, 1000, LifetimeToken).ConfigureAwait(true);
@@ -173,6 +178,9 @@ namespace PrintAndScan4Ukraine.ViewModel
 						progress?.Report($"Downloading packages... {all.Count}");
 					}
 					while (!string.IsNullOrWhiteSpace(cursor));
+
+					stopwatch.Stop();
+					Libmiroppb.Log($"Initial sync: {all.Count} package(s) in {stopwatch.ElapsedMilliseconds} ms");
 
 					_lastSyncToken = newToken;
 					Packages.ReplaceAll(all);

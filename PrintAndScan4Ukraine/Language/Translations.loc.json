@@ -98,6 +98,10 @@
         "Update": {
           "en": "Check for _Update",
           "ru": "Проверить _обновления"
+        },
+        "RedownloadUpdate": {
+          "en": "Redownload Current Update",
+          "ru": "Скачать текущее обновление заново"
         }
       },
       "Language": {
@@ -207,8 +211,12 @@
         "ru": "Сохранить"
       },
       "Offline": {
-        "en": "You're Offline'",
+        "en": "You're offline",
         "ru": "Вы не в сети"
+      },
+      "OfflineReadOnly": {
+        "en": "Offline - changes are not saved",
+        "ru": "Вы не в сети - изменения не сохраняются"
       },
       "Total": {
         "en": "Total: {0}",

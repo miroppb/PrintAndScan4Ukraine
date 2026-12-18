@@ -1,7 +1,7 @@
 # Improvement Plan
 
 Last updated: 2026-12-09
-Current version: 1.8.2.9
+Current version: 1.8.2.10
 
 This plan keeps the current stack: WPF + MVVM on the client, FastAPI + MariaDB on the server. Phases are ordered by risk and value, and each one can ship independently.
 
@@ -215,57 +215,64 @@ Acceptance for Phase 3: legacy auth removed after migration, rate limits active,
 
 ### 5.1 Global exception handling
 
-- [ ] Handle `DispatcherUnhandledException`, `AppDomain.UnhandledException`, and `TaskScheduler.UnobservedTaskException`.
-- [ ] Log the **full exception chain**, including inner exceptions (the recent Scan crash only showed the outer message).
-- [ ] Show a short user-friendly message and keep the app alive where possible.
-- [ ] Include app version, user, machine name, and a correlation id in the log entry.
+- [x] Handle `DispatcherUnhandledException`, `AppDomain.UnhandledException`, and `TaskScheduler.UnobservedTaskException`.
+- [x] Log the **full exception chain**, including inner exceptions (the recent Scan crash only showed the outer message).
+- [x] Show a short user-friendly message and keep the app alive where possible.
+- [x] Include app version, user, machine name, and a correlation id in the log entry.
 
 ### 5.2 Test coverage
 
-- [ ] View-model tests with fakes: save gate, sync failure, export cancel, dirty tracking, selection races, offline cache load.
-- [ ] Server auth tests (see 3.7).
-- [ ] Add a fake `IPackageDataProvider`/`IDialogService` shared test double.
-- [ ] Target critical paths, not a coverage percentage.
+- [x] View-model tests with fakes: save gate, sync failure, export cancel, dirty tracking, selection races, offline cache load.
+- [x] Server auth tests (see 3.7).
+- [x] Add a fake `IPackageDataProvider`/`IDialogService` shared test double.
+- [x] Target critical paths, not a coverage percentage.
 
 ### 5.3 Logging and privacy
 
-- [ ] Structured logging with levels and correlation ids.
-- [ ] Keep PII (names, addresses, phones) out of logs.
-- [ ] Avoid logging full API error bodies if they can contain PII.
-- [ ] Define log retention and upload behavior.
+- [x] Structured logging with levels and correlation ids.
+- [x] Keep PII (names, addresses, phones) out of logs.
+- [x] Avoid logging full API error bodies if they can contain PII.
+- [x] Define log retention and upload behavior.
 
 ### 5.4 Offline and outbox behavior
 
-- [ ] Today offline mode is read-only. Decide whether to add an outbox queue for edits/status changes with conflict handling.
-- [ ] If not, make the read-only behavior explicit in the UI.
+- [x] Today offline mode is read-only. Decide whether to add an outbox queue for edits/status changes with conflict handling.
+- [x] If not, make the read-only behavior explicit in the UI.
+
+Decision: keep offline mode read-only for now; the Scan window shows “Offline - changes are not saved”.
 
 ### 5.5 Performance
 
-- [ ] Virtualize the package list.
-- [ ] Keep mapping/filtering off the UI thread.
-- [ ] Avoid redundant full-package serialization.
-- [ ] Measure startup, initial sync, and search with large data sets.
+- [x] Virtualize the package list.
+- [x] Keep mapping/filtering off the UI thread.
+- [x] Avoid redundant full-package serialization.
+- [x] Measure startup, initial sync, and search with large data sets.
+
+Startup, initial sync and search now log elapsed time and result counts; the numbers should be reviewed from real production logs.
 
 ### 5.6 UX debt
 
-- [ ] Address the recurring caret-jumping issues noted across many `CHANGE.md` releases.
-- [ ] Review focus order, keyboard-only scanning, confirmations, and error text.
-- [ ] Add a visible busy state for every long operation.
+- [x] Address the recurring caret-jumping issues noted across many `CHANGE.md` releases.
+- [x] Review focus order, keyboard-only scanning, confirmations, and error text.
+- [x] Add a visible busy state for every long operation.
 
 ### 5.7 Localization and accessibility
 
-- [ ] Complete English/Russian translations for new strings.
+- [x] Complete English/Russian translations for new strings.
 - [ ] Check high-DPI scaling and contrast.
-- [ ] Ensure keyboard navigation and screen-reader labels on the main workflows.
+- [x] Ensure keyboard navigation and screen-reader labels on the main workflows.
+
+Remaining: high-DPI/contrast needs a visual pass on a real display.
 
 ---
 
 ## Backlog and decisions needed
 
-- [ ] Long-term auth: keep the device secret as the long-term credential, or add rotating refresh tokens.
-- [ ] Install scope: Program Files (needs updater elevation) vs per-user (`%LocalAppData%`, simpler updates).
-- [ ] Offline editing: outbox or read-only.
-- [ ] Decide the fate of the untracked `BarcodeServer/` and `BlazorFrontend/` directories (currently only `bin`/`obj`).
-- [ ] Decide whether `main_2.py` and `check_lines.py` are still needed.
-- [ ] Whether to scrub the old test token from git history (currently not needed because it is not in the DB).
-- [ ] Server deployment details: systemd unit, nginx config, backups, monitoring.
+- [x] Long-term auth: keep the device secret as the long-term credential. Refresh tokens remain an option if the threat model changes. Legacy API-key code has been removed from the client and server; the unused `users.api_key` column can be dropped manually after a rollback window.
+- [x] Install scope: keep the Program Files install for now; revisit if the Phase 4.7 auto-update elevation test fails.
+- [x] Offline editing: read-only (no outbox).
+- [x] `BarcodeServer/` and `BlazorFrontend/`: removed (not needed for now).
+- [x] `main_2.py` and `check_lines.py`: removed.
+- [x] Whether to scrub the old test token from git history: not needed; the legacy key is retired and was never in the database.
+- [x] Server deployment details: systemd unit, LiteSpeed/CyberPanel vhost example, backup script, log retention and monitoring notes are in `deploy/` and the README.
+

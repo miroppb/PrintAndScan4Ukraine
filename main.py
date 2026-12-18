@@ -8,7 +8,9 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -23,6 +25,7 @@ from pymysql.err import OperationalError
 load_dotenv()
 
 logger = logging.getLogger("pas4u.api")
+_request_id: ContextVar[str] = ContextVar("request_id", default="-")
 
 # --- CONFIGURATION ---
 #https://generate-random.org/api-key-generator?count=1&length=128&type=mixed-numbers&prefix=
@@ -60,7 +63,7 @@ def server_error(exc: Exception) -> HTTPException:
     while stack traces and database details never reach the client.
     """
     context = sys._getframe(1).f_code.co_name
-    logger.exception("Unhandled error in %s", context)
+    logger.exception("Unhandled error in %s request_id=%s", context, _request_id.get())
     return HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -304,10 +307,27 @@ async def limit_request_size(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    """Attach a correlation id and log one line per request (path only, no query/body)."""
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    request.state.request_id = request_id
+    _request_id.set(request_id)
+    started = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    response.headers["X-Request-ID"] = request_id
+    level = logging.WARNING if response.status_code >= 500 else logging.INFO
+    logger.log(level, "%s %s -> %s %.0fms request_id=%s",
+               request.method, request.url.path, response.status_code, elapsed_ms, request_id)
+    return response
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    logger.exception("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    request_id = getattr(request.state, "request_id", "-")
+    logger.exception("Unhandled error on %s %s request_id=%s", request.method, request.url.path, request_id, exc_info=exc)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
 
 def _ensure_column(cursor, table: str, name: str, definition: str, conn):
     cursor.execute(f"SHOW COLUMNS FROM {table} LIKE %s", (name,))

@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 
 namespace PrintAndScan4Ukraine.Data
 {
@@ -28,17 +27,6 @@ namespace PrintAndScan4Ukraine.Data
             BaseAddress = new Uri(AppSettingsManager.ApiBaseUrl.TrimEnd('/') + "/"),
             Timeout = TimeSpan.FromSeconds(30)
         };
-
-        /// <summary>
-        /// Legacy constructor used by tests and old call sites: a fixed Bearer
-        /// token with no automatic refresh.
-        /// </summary>
-        public ApiService(string? token = null)
-        {
-            Client = CreateClient(CreateHandler());
-            if (!string.IsNullOrWhiteSpace(token))
-                Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
 
         /// <summary>
         /// Preferred constructor: adds/refreshes the session token per request.

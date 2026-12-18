@@ -117,7 +117,13 @@ WHERE computername = 'PC-NAME';
 
 ### Backwards compatibility
 
-Legacy clients (no `device_key`) are no longer accepted: `/get-user` returns `400` asking them to update, and `verify_api_key` only accepts short-lived session tokens. The client still understands an `api_key` returned by an *old* server, so a new client can talk to a server that has not been upgraded yet.
+There is no legacy auth path anymore. Clients without a `device_key` get a `400` from `/get-user` asking them to update, and `verify_api_key` only accepts short-lived session tokens. A client and server must both be on the device-session flow.
+
+The `users.api_key` column is no longer read or written. After confirming no rollback is needed, it can be dropped manually:
+
+```sql
+ALTER TABLE users DROP COLUMN api_key;
+```
 
 ## Server setup
 
@@ -143,7 +149,7 @@ MAX_REQUEST_BYTES=33554432
 Run with Uvicorn behind the reverse proxy, for example:
 
 ```bash
-uvicorn main:app --host 127.0.0.1 --port 8000
+uvicorn main:app --host 127.0.0.1 --port 8091
 ```
 
 On startup the server best-effort adds missing columns and then applies versioned SQL migrations from `migrations/` (tracked in the `schema_version` table):
@@ -153,6 +159,60 @@ On startup the server best-effort adds missing columns and then applies versione
 - Indexes for auth lookups, delta sync, package/status joins, and export history
 
 No manual migration is normally needed. If the DB user cannot run `ALTER TABLE`/`CREATE INDEX`, startup logs the failure and you must apply the statements manually. Expired session hashes are cleared at startup and during login.
+
+## Server deployment
+
+The production layout is `/home/pas4u.miroppb.com/apps/fastapi-server`, run by the `fastapi` user on port `8091` behind CyberPanel's LiteSpeed (LSWS).
+
+Reference files are in `deploy/`:
+
+| File | Purpose |
+|---|---|
+| `fastapi-server.service` | systemd unit (one uvicorn worker) |
+| `litespeed-vhost.conf` | LiteSpeed/CyberPanel proxy context example |
+| `backup.sh` | nightly `mysqldump` of DEV + PROD with rotation |
+
+First-time setup:
+
+```bash
+cd /home/pas4u.miroppb.com/apps/fastapi-server
+
+python3 -m venv venv
+source venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+# If pip cannot use requirements.txt:
+# pip install fastapi "uvicorn[standard]" pymysql python-dotenv
+deactivate
+
+nano .env
+chmod 600 .env
+sudo chown -R fastapi:fastapi /home/pas4u.miroppb.com/apps/fastapi-server
+sudo chmod 600 /home/pas4u.miroppb.com/apps/fastapi-server/.env
+
+sudo cp deploy/fastapi-server.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now fastapi-server
+sudo systemctl status fastapi-server
+```
+
+CyberPanel handles the site and TLS certificate. Add the proxy context from `deploy/litespeed-vhost.conf` to the API vhost configuration (usually `/usr/local/lsws/conf/vhosts/<vhost>/vhconf.conf`) and graceful-restart LiteSpeed. If export uploads exceed the default body limit, raise the server-level `maxReqBodySize` in `/usr/local/lsws/conf/httpd_config.conf`.
+
+Deploying an update:
+
+1. Copy `main.py` **and the `migrations/` directory** to `/home/pas4u.miroppb.com/apps/fastapi-server/` (FTP is fine).
+2. `sudo systemctl restart fastapi-server`.
+
+`migrations/` must sit next to `main.py`; if it is missing, startup logs that migrations were skipped and continues. Remove the now-unused `DEV_API_KEY` from the server `.env` and add `ADMIN_API_KEY` if you have not already.
+
+Keep `--workers 1`: the login rate limiter and auth cache are in-process. Scale out only after moving them to a shared store such as Redis.
+
+For logs and privacy:
+
+- The API logs one line per request with method, path, status, duration and a `request_id`; it never logs bodies, query strings, names, addresses or phone numbers.
+- Server logs go to journald. Cap them there, e.g. `SystemMaxUse=500M` in `/etc/systemd/journald.conf`, or `journalctl --vacuum-time=30d`.
+- Client logs are uploaded to the configured Loki host. Retention is a Loki/server setting; keep PII out of log messages rather than relying on deletion.
+- `/health` is available for uptime monitoring. Search journald for `request_id=` when a user reports a 5xx.
 
 ## Build, test, publish
 

@@ -2,6 +2,7 @@ using PrintAndScan4Ukraine.Data;
 using PrintAndScan4Ukraine.Model;
 using PrintAndScan4Ukraine.Services;
 using PrintAndScan4Ukraine.ViewModel;
+using PrintAndScan4UkraineTests.Fakes;
 using System.Collections.ObjectModel;
 using System.Linq;
 
@@ -32,7 +33,7 @@ namespace PrintAndScan4UkraineTests.ViewModel
         [TestMethod]
         public void MapPackagesAndStatusesToLess_MapsDelivery()
         {
-            var provider = new APIPackageDataProvider(new ApiService());
+            var provider = new APIPackageDataProvider(new FakeApiService());
             var packages = new List<Package>
             {
                 new() { PackageId = "cv123456789us", Delivery = true },

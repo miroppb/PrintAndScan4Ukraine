@@ -59,9 +59,6 @@ namespace PrintAndScan4Ukraine.Data.Dto
         public string? Lang { get; set; }
         public DateTime LastCheckin { get; set; }
 
-        /// <summary>Only returned by old servers; kept for the migration path.</summary>
-        public string? Api_key { get; set; }
-
         [JsonProperty("session_token")]
         public string? SessionToken { get; set; }
 

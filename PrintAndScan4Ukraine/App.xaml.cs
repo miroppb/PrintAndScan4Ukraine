@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace PrintAndScan4Ukraine
 {
@@ -18,6 +19,9 @@ namespace PrintAndScan4Ukraine
 	{
 		private static Mutex? _mutex;
 		private ServiceProvider? _services;
+
+		// Ties every log line and crash report from this run together.
+		private static readonly string CorrelationId = Guid.NewGuid().ToString("N");
 
 		/// <summary> 
 		/// Sets the foreground window. 
@@ -30,6 +34,12 @@ namespace PrintAndScan4Ukraine
 
 		protected override void OnStartup(StartupEventArgs e)
 		{
+			// Last-resort handlers: log the full chain and keep the UI alive for
+			// recoverable errors instead of crashing with only an outer message.
+			DispatcherUnhandledException += OnDispatcherUnhandledException;
+			AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+			TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
 			const string appName = "PrintAndScan4Ukraine";
 			bool createdNew;
 
@@ -75,12 +85,70 @@ namespace PrintAndScan4Ukraine
 			var mainWindow = _services.GetRequiredService<MainWindow>();
 			MainWindow = mainWindow;
 			mainWindow.Show();
+
+			try
+			{
+				var elapsed = DateTime.Now - Process.GetCurrentProcess().StartTime;
+				Libmiroppb.Log($"Startup completed in {elapsed.TotalMilliseconds:F0} ms");
+			}
+			catch (Exception ex)
+			{
+				Libmiroppb.Log(ex, "Could not measure startup time");
+			}
 		}
 
 		protected override void OnExit(ExitEventArgs e)
 		{
 			_services?.Dispose();
 			base.OnExit(e);
+		}
+
+		private static string LogContext =>
+			$"correlationId={CorrelationId} version={typeof(App).Assembly.GetName().Version} " +
+			$"user={Environment.UserName} machine={Environment.MachineName}";
+
+		/// <summary>
+		/// Logs every exception in the chain separately: the structured loggers
+		/// only show the outer message, which hides the real cause.
+		/// </summary>
+		private static void LogExceptionChain(Exception? exception, string source)
+		{
+			for (var current = exception; current != null; current = current.InnerException)
+			{
+				Libmiroppb.Log($"{source} [{LogContext}] {current.GetType().FullName}: {current.Message}");
+				if (!string.IsNullOrWhiteSpace(current.StackTrace))
+					Libmiroppb.Log($"{source} stack: {current.StackTrace}");
+			}
+
+			if (exception != null)
+				Libmiroppb.Log(exception, $"{source} [{LogContext}]");
+		}
+
+		private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+		{
+			LogExceptionChain(e.Exception, "DispatcherUnhandledException");
+
+			MessageBox.Show(
+				"An unexpected error occurred. The details were written to the log. " +
+				"You can usually keep working, but please save your work and restart if the window stops responding.",
+				"Print & Scan",
+				MessageBoxButton.OK,
+				MessageBoxImage.Error);
+
+			// Keep the application alive for recoverable UI exceptions.
+			e.Handled = true;
+		}
+
+		private static void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+		{
+			LogExceptionChain(e.ExceptionObject as Exception,
+				$"AppDomain.UnhandledException terminating={e.IsTerminating}");
+		}
+
+		private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+		{
+			LogExceptionChain(e.Exception, "TaskScheduler.UnobservedTaskException");
+			e.SetObserved();
 		}
 
 		private void NotifyExistingInstanceToShutdown(string appName)

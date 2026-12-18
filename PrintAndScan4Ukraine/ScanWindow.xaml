@@ -164,6 +164,10 @@
                               SelectedItem="{Binding SelectedPackage, Mode=TwoWay}"
                               DisplayMemberPath="PackageId"
                               SelectionMode="Single"
+                              VirtualizingStackPanel.IsVirtualizing="True"
+                              VirtualizingStackPanel.VirtualizationMode="Recycling"
+                              ScrollViewer.CanContentScroll="True"
+                              AutomationProperties.Name="{Tr 'PAS4U.MainWindow.PackageList', DefaultText='Package list'}"
                               Visibility="{Binding AccessToSeePackages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"></ListView>
                     <!-- Total -->
                     <TextBlock Grid.Row="4"
@@ -322,6 +326,7 @@
                      Width="260"
                      Height="28"
                      VerticalContentAlignment="Center"
+                     AutomationProperties.Name="{Tr 'PAS4U.MainWindow.SenderName', DefaultText='Sender name'}"
                      Text="{Binding ElementName=LstUPCAndNames, Path=SelectedItem.Sender_Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      IsReadOnly="{Binding AccessToEditSender}"/>
 
@@ -340,6 +345,7 @@
 
                     <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2"
                  x:Name="TxtSenderAddress"
+                 AutomationProperties.Name="{Tr 'PAS4U.MainWindow.SenderAddress', DefaultText='Sender address'}"
                  Text="{Binding ElementName=LstUPCAndNames, Path=SelectedItem.Sender_Address, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                  IsReadOnly="{Binding AccessToEditSender}"
                  Height="70"
@@ -356,6 +362,7 @@
 
                     <TextBox Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2"
                          x:Name="TxtSenderPhone"
+                        AutomationProperties.Name="{Tr 'PAS4U.MainWindow.SenderPhone', DefaultText='Sender phone'}"
                         Text="{Binding ElementName=LstUPCAndNames, Path=SelectedItem.Sender_Phone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          IsReadOnly="{Binding AccessToEditSender}"
                          Height="28"
@@ -376,6 +383,7 @@
 
                     <TextBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2"
                  x:Name="TxtRecipientFName"
+                 AutomationProperties.Name="{Tr 'PAS4U.MainWindow.ReceiverName', DefaultText='Receiver name'}"
                  Text="{Binding ElementName=LstUPCAndNames, Path=SelectedItem.Recipient_Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                  IsReadOnly="{Binding AccessToEditReceipient}"
                  Height="28"
@@ -389,6 +397,7 @@
 
                     <TextBox Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2"
                  x:Name="TxtRecipientAddress"
+                 AutomationProperties.Name="{Tr 'PAS4U.MainWindow.ReceiverAddress', DefaultText='Receiver address'}"
                  Text="{Binding ElementName=LstUPCAndNames, Path=SelectedItem.Recipient_Address, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                  IsReadOnly="{Binding AccessToEditReceipient}"
                  Height="70"
@@ -405,6 +414,7 @@
 
                     <TextBox Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="2"
                      x:Name="TxtRecipientPhone"
+                     AutomationProperties.Name="{Tr 'PAS4U.MainWindow.ReceiverPhone', DefaultText='Receiver phone'}"
                      Text="{Binding ElementName=LstUPCAndNames, Path=SelectedItem.Recipient_Phone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      IsReadOnly="{Binding AccessToEditReceipient}"
                      Height="28"
@@ -529,6 +539,7 @@
                 </Grid.ColumnDefinitions>
                 <Button x:Name="BtnSave"
                         Content="{Tr 'PAS4U.MainWindow.SaveButton', DefaultText='Save'}"
+                        AutomationProperties.Name="{Tr 'PAS4U.MainWindow.SaveButton', DefaultText='Save'}"
                         Width="110"
                         Height="30"
                         FontSize="16"
@@ -537,7 +548,7 @@
                         Command="{Binding SaveCommand, Mode=OneTime}"
                         Style="{StaticResource SmallAccentButtonYellow}"/>
                 <TextBlock Grid.Column="1"
-                           Text="{Tr 'PAS4U.MainWindow.Offline', DefaultText='We`re Offline'}"
+                           Text="{Tr 'PAS4U.MainWindow.OfflineReadOnly', DefaultText='Offline - changes are not saved'}"
                            Margin="16 0 0 0"
                            FontSize="16"
                            HorizontalAlignment="Left"

@@ -506,24 +506,33 @@ namespace PrintAndScan4Ukraine.Data
 
         public List<Package_less> MapPackagesAndStatusesToLess(IEnumerable<Package> packages, IEnumerable<Package_Status> statuses)
         {
+            // Map directly instead of serializing each package to JSON and back.
             List<Package_less> list = [];
             foreach (Package package in packages)
             {
-                Package temp = package.CreateCopy();
-                ObservableCollection<Contents> t = package.Recipient_Contents.CreateCopy();
                 List<string> output = [];
-                foreach (var item in t) { output.Add($"{item.Name}: {item.Amount}"); }
+                foreach (var item in package.Recipient_Contents)
+                    output.Add($"{item.Name}: {item.Amount}");
 
-                var jsonParent = JsonConvert.SerializeObject(temp);
-                Package_less c = JsonConvert.DeserializeObject<Package_less>(jsonParent)!;
-                c.Contents = output.Join(Environment.NewLine);
-
-                List<Package_Status> s = [.. statuses.Where(s => s.PackageId == c.PackageId)];
                 List<string> so = [];
-                s.ForEach(x => so.Add(x.ToString()));
-                c.Statuses = so.Join(Environment.NewLine);
+                foreach (var status in statuses.Where(s => s.PackageId == package.PackageId))
+                    so.Add(status.ToString());
 
-                list.Add(c);
+                list.Add(new Package_less
+                {
+                    PackageId = package.PackageId,
+                    Sender_Name = package.Sender_Name,
+                    Sender_Address = package.Sender_Address,
+                    Sender_Phone = package.Sender_Phone,
+                    Recipient_Name = package.Recipient_Name,
+                    Recipient_Address = package.Recipient_Address,
+                    Recipient_Phone = package.Recipient_Phone,
+                    Weight = package.Weight,
+                    Value = package.Value,
+                    Delivery = package.Delivery ? "true" : "false",
+                    Contents = output.Join(Environment.NewLine),
+                    Statuses = so.Join(Environment.NewLine)
+                });
             }
             return list;
         }

@@ -17,7 +17,6 @@ namespace PrintAndScan4Ukraine.Data
     public interface ISessionManager
     {
         Users? CurrentUser { get; }
-        bool IsUsingLegacyKey { get; }
         Task<bool> InitializeAsync(CancellationToken cancellationToken = default);
         Task<string?> GetValidTokenAsync(CancellationToken cancellationToken = default);
         void Invalidate();
@@ -25,8 +24,7 @@ namespace PrintAndScan4Ukraine.Data
 
     /// <summary>
     /// Bootstraps authentication with the device secret and keeps a short-lived
-    /// session token fresh. Works against old servers too: if /get-user returns
-    /// an api_key instead of a session token, that key is used as before.
+    /// session token fresh.
     /// </summary>
     public sealed class SessionManager : ISessionManager
     {
@@ -37,7 +35,6 @@ namespace PrintAndScan4Ukraine.Data
 
         private string? _token;
         private DateTimeOffset _expires = DateTimeOffset.MinValue;
-        private bool _isLegacy;
 
         public SessionManager(IDeviceIdentityService identity, HttpClient bootstrapClient)
         {
@@ -48,7 +45,6 @@ namespace PrintAndScan4Ukraine.Data
         }
 
         public Users? CurrentUser { get; private set; }
-        public bool IsUsingLegacyKey => _isLegacy;
 
         public async Task<bool> InitializeAsync(CancellationToken cancellationToken = default)
         {
@@ -85,9 +81,6 @@ namespace PrintAndScan4Ukraine.Data
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (_isLegacy)
-                    return _token;
-
                 if (string.IsNullOrWhiteSpace(_token) || _expires <= DateTimeOffset.UtcNow.Add(RefreshBuffer))
                     await LoginUnsafeAsync(cancellationToken).ConfigureAwait(false);
 
@@ -138,28 +131,16 @@ namespace PrintAndScan4Ukraine.Data
             var user = data.ToObject<UserDto>() ?? new UserDto();
             CurrentUser = PackageMapper.ToModel(user);
 
-            // Old server: it ignored device_key and returned the long-lived key.
-            string? legacyKey = user.Api_key;
-            if (!string.IsNullOrWhiteSpace(legacyKey))
-            {
-                _isLegacy = true;
-                _token = legacyKey;
-                _expires = DateTimeOffset.MaxValue;
-                Libmiroppb.Log("Using legacy API key returned by the server");
-                return true;
-            }
-
             string? sessionToken = (string?)data["session_token"];
             string? expiresText = (string?)data["session_expires"];
             if (string.IsNullOrWhiteSpace(sessionToken) ||
                 !DateTimeOffset.TryParse(expiresText, CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var expires))
             {
-                Libmiroppb.Log("Server returned neither a session token nor a legacy API key", Libmiroppb.LogType.Error);
+                Libmiroppb.Log("Server returned no session token", Libmiroppb.LogType.Error);
                 return false;
             }
 
-            _isLegacy = false;
             _token = sessionToken;
             _expires = expires;
             _identity.SaveSession(sessionToken, expires);

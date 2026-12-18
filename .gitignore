@@ -381,3 +381,6 @@ appsettings.local.json
 # Server tests are source, not generated Python
 !tests/
 !tests/*.py
+*.sh
+/deploy/litespeed-vhost.conf
+/deploy/fastapi-server.service

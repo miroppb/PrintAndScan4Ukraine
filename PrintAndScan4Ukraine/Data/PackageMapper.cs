@@ -89,8 +89,7 @@ namespace PrintAndScan4Ukraine.Data
             Comment = dto.Comment ?? string.Empty,
             LastConnectedVersion = dto.LastConnectedVersion ?? string.Empty,
             Lang = dto.Lang ?? string.Empty,
-            LastCheckin = dto.LastCheckin,
-            Api_key = dto.Api_key ?? string.Empty
+            LastCheckin = dto.LastCheckin
         };
 
         public static List<Users> ToModels(IEnumerable<UserDto>? dtos)
